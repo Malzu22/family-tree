@@ -1,0 +1,1405 @@
+/* Family tree site. Built by build.py: the drawing and layout code, then the parts that talk to the database. */
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const SG = 34, CG = 30, VG = 104, PADX = 70, PADT = 54, PADB = 86, TITLE_H = 134;
+const CARD = { w: 150, h: 172 }, FEAT = { w: 228, h: 262 };
+const FD = '"Cinzel","Trajan Pro",Georgia,serif';
+const FS = '"Cormorant Garamond","Palatino Linotype",Palatino,Georgia,serif';
+const HINT = 'Tap a person to add a photo or fix a name.';
+const LS = 'family-tree-local-v1';
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const GOLD = ['#fff3c4', '#e4be67', '#8f6722', '#f3d887', '#b08130', '#f8e7ae'], GOLD_INK = ['#fff6d0', '#ecc977', '#b98b36'];
+const GOLD_DUST = ['#ffe9a8', '#f0c460', '#d39a35', '#fff6d8', '#b8791f'];
+const warm = o => Object.assign({ metal: GOLD, ink: GOLD_INK, a: '236,201,119', halo: '245,196,96', name: '#f7efdc', ghost: '#ab9c7d', role: '#d2b26c', dust: GOLD_DUST, line: '#e6c26d', leaf: ['#f0d184', '#c8993f'] }, o);
+const THEMES = {
+  onyx: warm({ title: 'Black and gold', bg: '#050406', glow: '150,102,30', plate: ['#232c57', '#141a38', '#0b0f24'], tail: '#0b1026', fold: '#03050d' }),
+  midnight: warm({ title: 'Midnight blue and gold', bg: '#050a1e', glow: '44,80,170', plate: ['#1b1b21', '#0e0e12', '#050507'], tail: '#0a0a0e', fold: '#000000' }),
+  emerald: warm({ title: 'Emerald and gold', bg: '#03120c', glow: '26,124,80', plate: ['#124634', '#0b2e22', '#061b14'], tail: '#082119', fold: '#020a07' }),
+  burgundy: warm({ title: 'Burgundy and gold', bg: '#13040a', glow: '156,38,62', plate: ['#521225', '#330b17', '#1c060d'], tail: '#26080f', fold: '#0b0205' }),
+  silver: { title: 'Black and silver', bg: '#050506', glow: '96,108,130', plate: ['#272b34', '#15181e', '#0b0c10'], tail: '#101217', fold: '#030304',
+    metal: ['#ffffff', '#cfd5de', '#6f7682', '#e6eaf0', '#8d95a1', '#f4f6f9'], ink: ['#ffffff', '#d5dbe4', '#8f97a3'], a: '214,221,232', halo: '190,205,230',
+    name: '#f2f4f8', ghost: '#9aa0ab', role: '#bfc6d2', dust: ['#ffffff', '#d5dbe4', '#aab2bf', '#eef1f6', '#8a93a1'], line: '#d5dbe4', leaf: ['#e3e8ef', '#a2abb8'] }
+};
+let T = THEMES.onyx;
+const A = alpha => 'rgba(' + T.a + ',' + alpha + ')';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const mctx = document.createElement('canvas').getContext('2d');
+const cv = $('cv'), stage = $('stage'), hits = $('hits'), viewport = $('viewport'), panel = $('panel');
+
+/* ---------- state ---------- */
+let tree = null, photos = {}, L = null, zoom = 1, zoomMode = 'fit', selected = null, undo = [];
+let saveTimer = 0, saving = false, raf = 0, statusTimer = 0, armed = false, drag = null;
+let lastBox = '', album = { id: null, items: [], loading: false }, viewing = -1, pendingBackup = null, geo = null;
+let be = null, me = null, site, myMember, members = {}, secret = null, role = 'loading', wantGate = false, newAccount = false;
+let rMeta, rPeople, base = null, shotUrl = '', nameTimer = 0, waitTimer = 0, waited = false, settingUp = false;
+const subs = {}, fetching = {};
+const PROFILE = ['name', 'ar', 'nick', 'role', 'born', 'place', 'city', 'note', 'wed', 'pet', 'fx', 'fy', 'z', 'photoAt', 'owner', 'selfLock', 'adminLock'];
+
+/* ---------- where the data lives ----------
+   Both backends speak the same small language: watch a document or a collection, commit a batch of writes,
+   fetch a photo, list or add album photos. The real one is Firebase. The local one keeps everything in this
+   browser and applies the same permission rules as firestore.rules, so the site can be tried before it is connected. */
+function FirebaseBackend(cfg) {
+  firebase.initializeApp(cfg);
+  const auth = firebase.auth(), fs = firebase.firestore();
+  fs.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+  const who = u => u ? { uid: u.uid, name: u.displayName || '', email: u.email || '' } : null;
+  return {
+    demo: false,
+    onUser: cb => auth.onAuthStateChanged(u => cb(who(u))),
+    google: () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()),
+    emailIn: (e, p) => auth.signInWithEmailAndPassword(e, p),
+    emailUp: (n, e, p) => auth.createUserWithEmailAndPassword(e, p).then(c => c.user.updateProfile({ displayName: n })),
+    reset: e => auth.sendPasswordResetEmail(e),
+    out: () => auth.signOut(),
+    watchDoc: (path, cb, err) => fs.doc(path).onSnapshot(s => cb(s.exists ? s.data() : null), err),
+    watchCol: (path, cb, err) => fs.collection(path).onSnapshot(s => { const o = {}; s.forEach(d => { o[d.id] = d.data(); }); cb(o); }, err),
+    commit(ops) { const b = fs.batch(); ops.forEach(o => { if (o.op === 'del') b.delete(fs.doc(o.path)); else b.set(fs.doc(o.path), o.data); }); return b.commit(); },
+    getPhoto(id, at) {
+      const ref = fs.doc('photos/' + id);
+      return ref.get({ source: 'cache' }).then(s => s.exists && s.data().at === at ? s.data() : Promise.reject(new Error('stale')))
+        .catch(() => ref.get().then(s => s.exists ? s.data() : null));
+    },
+    list: path => fs.collection(path).get().then(s => s.docs.map(d => Object.assign({ id: d.id }, d.data()))),
+    add: (path, data) => fs.collection(path).add(data).then(r => r.id)
+  };
+}
+function LocalBackend() {
+  const KEY = 'family-tree-demo-v2';
+  let S = null; try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!S || !S.docs) S = { docs: {}, user: null };
+  const D = S.docs, watchers = new Set(), userCbs = [];
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+  const copy = v => v == null ? null : JSON.parse(JSON.stringify(v));
+  const uidNow = () => S.user ? S.user.uid : null;
+  const admin = u => !!(u && D['config/site'] && D['config/site'].adminUid === u);
+  const member = u => !!(u && D['members/' + u]);
+  const reads = path => {
+    const u = uidNow(), c = path.split('/')[0];
+    if (path === 'config/site') return true;
+    if (path === 'config/secret') return admin(u);
+    if (c === 'members') return admin(u) || member(u) || path === 'members/' + u;
+    return admin(u) || member(u) || !!(D['config/site'] && D['config/site'].publicView);
+  };
+  /* the same rules as firestore.rules, in the same order */
+  function may(o, u) {
+    const seg = o.path.split('/'), col = seg[0], id = seg[1], old = D[o.path] || null, data = o.data || {}, del = o.op === 'del';
+    const locked = !!(D['meta/tree'] && D['meta/tree'].locked);
+    const edit = p => admin(u) || (member(u) && !!p && !p.adminLock && (p.owner === u || (!p.selfLock && !locked)));
+    if (o.path === 'config/site') return !del && (old ? admin(u) && data.adminUid === old.adminUid : !!u && data.adminUid === u);
+    if (o.path === 'config/secret') return admin(u);
+    if (col === 'members') {
+      if (del) return admin(u) || u === id;
+      if (!old) return u === id && (admin(u) || (!!D['config/secret'] && String(data.code || '').length >= 4 && data.code === D['config/secret'].code));
+      return admin(u) || (u === id && (data.code || '') === (old.code || ''));
+    }
+    if (o.path === 'meta/tree') return !del && (admin(u) || (member(u) && !!old && !old.locked && !data.locked));
+    if (col === 'people') {
+      if (del) return admin(u) || (member(u) && !!old && !locked && !old.adminLock && (!old.owner || old.owner === u));
+      if (!old) return admin(u) || (member(u) && !locked && !data.adminLock && (!data.owner || data.owner === u));
+      return admin(u) || (edit(old) && !!data.adminLock === !!old.adminLock
+        && ((data.owner || null) === (old.owner || null) || (!old.owner && data.owner === u) || (old.owner === u && !data.owner))
+        && (!!data.selfLock === !!old.selfLock || old.owner === u || data.owner === u));
+    }
+    if (col === 'photos' || col === 'albums') return edit(D['people/' + id]);
+    return false;
+  }
+  const fire = () => setTimeout(() => Array.from(watchers).forEach(w => w()), 0);
+  const tellUser = () => userCbs.forEach(cb => cb(copy(S.user)));
+  const signIn = (email, name) => {
+    const e = String(email).trim().toLowerCase();
+    S.user = { uid: 'u' + e.replace(/[^a-z0-9]/g, ''), name: name || '', email: e }; keep(); tellUser(); fire(); return Promise.resolve();
+  };
+  const watch = (allowed, read, cb, err) => {
+    let last;
+    const w = () => {
+      if (!allowed()) { watchers.delete(w); if (err) err({ code: 'permission-denied' }); return; }
+      const v = JSON.stringify(read()); if (v !== last) { last = v; cb(JSON.parse(v)); }
+    };
+    watchers.add(w); setTimeout(w, 0); return () => watchers.delete(w);
+  };
+  const under = col => { const o = {}, n = col.split('/').length; Object.keys(D).forEach(k => { const s = k.split('/'); if (s.length === n + 1 && k.indexOf(col + '/') === 0) o[s[n]] = D[k]; }); return o; };
+  return {
+    demo: true,
+    onUser(cb) { userCbs.push(cb); setTimeout(() => cb(copy(S.user)), 0); },
+    google: () => signIn('you@example.com', 'You'),
+    emailIn: e => signIn(e, ''), emailUp: (n, e) => signIn(e, n),
+    reset: () => Promise.resolve(),
+    out() { S.user = null; keep(); tellUser(); fire(); return Promise.resolve(); },
+    watchDoc: (path, cb, err) => watch(() => reads(path), () => D[path] || null, cb, err),
+    watchCol: (col, cb, err) => watch(() => reads(col + '/x'), () => under(col), cb, err),
+    commit(ops) {
+      const u = uidNow();
+      if (!ops.every(o => may(o, u))) return Promise.reject({ code: 'permission-denied' });
+      ops.forEach(o => { if (o.op === 'del') delete D[o.path]; else D[o.path] = copy(o.data); });
+      keep(); fire(); return Promise.resolve();
+    },
+    getPhoto: id => Promise.resolve(reads('photos/' + id) ? copy(D['photos/' + id]) : null),
+    list: col => Promise.resolve(reads(col + '/x') ? Object.keys(under(col)).map(id => Object.assign({ id }, copy(D[col + '/' + id]))) : []),
+    add(col, data) { const id = newId(), path = col + '/' + id; if (!may({ op: 'set', path, data }, uidNow())) return Promise.reject({ code: 'permission-denied' }); D[path] = copy(data); keep(); return Promise.resolve(id); }
+  };
+}
+
+/* ---------- who may do what (the page only offers what the rules will accept) ---------- */
+const isAdmin = () => role === 'admin';
+const isIn = () => role === 'admin' || role === 'member';
+const canRead = () => isIn() || role === 'viewer';
+const canShape = () => !!tree && (role === 'admin' || (role === 'member' && !tree.locked));
+const canEdit = id => { const p = tree && tree.people[id]; return !!p && (role === 'admin' || (role === 'member' && !p.adminLock && (p.owner === me.uid || (!p.selfLock && !tree.locked)))); };
+const canRemove = id => { const p = tree.people[id]; return role === 'admin' || (role === 'member' && !tree.locked && !p.adminLock && (!p.owner || p.owner === me.uid)); };
+const myProfile = () => me && tree ? findKey(p => p.owner === me.uid) : null;
+const myName = () => (myMember && myMember.name) || (me && (me.name || me.email.split('@')[0])) || '';
+const nameOf = uid => (members[uid] && members[uid].name) || 'a relative';
+const deny = () => status(isIn() ? 'That part is locked.' : 'Sign in and join the family to change things.', true);
+const hint = () => isIn() ? HINT : 'Looking only. Sign in to add or change things.';
+function computeRole() {
+  if (site === undefined) return 'loading';
+  if (site === null) return me ? 'setup' : 'out';
+  if (me && site.adminUid === me.uid) return 'admin';
+  if (me && myMember === undefined) return 'loading';
+  if (me && myMember) return 'member';
+  if (site.publicView) return 'viewer';
+  return me ? 'join' : 'out';
+}
+
+/* ---------- the tree as documents: one for its shape, one per person ---------- */
+function metaOf(t) {
+  const links = {}; let featured = null;
+  Object.keys(t.people).forEach(id => { const p = t.people[id]; links[id] = { partner: p.partner, up: p.up, kids: p.kids, sibs: p.sibs }; if (p.featured) featured = id; });
+  return { v: 1, title: t.title, theme: t.theme, details: t.details, moments: t.moments, rootId: t.rootId, featured, locked: !!t.locked, links };
+}
+const profileOf = p => PROFILE.reduce((o, k) => (o[k] = p[k], o), {});
+function snap(t) {
+  const people = {}; Object.keys(t.people).forEach(id => { people[id] = canon(profileOf(t.people[id])); });
+  return { meta: canon(metaOf(t)), people };
+}
+function compose() {
+  if (!rMeta || !rPeople) return null;
+  const links = rMeta.links && typeof rMeta.links === 'object' ? rMeta.links : {}, people = {};
+  Object.keys(links).forEach(id => { const l = links[id] || {}; people[id] = Object.assign({}, rPeople[id] || {}, { partner: l.partner, up: l.up, kids: l.kids, sibs: l.sibs, featured: rMeta.featured === id }); });
+  return sanitize({ title: rMeta.title, theme: rMeta.theme, details: rMeta.details, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, people });
+}
+function sub(key, want, start) { if (want && !subs[key]) subs[key] = start(); else if (!want && subs[key]) { subs[key](); delete subs[key]; } }
+function dropSubs(keys) { keys.forEach(k => { if (subs[k]) { subs[k](); delete subs[k]; } }); }
+function refresh() {
+  const was = role;
+  role = computeRole();
+  sub('self', !!me, () => { const uid = me.uid; return be.watchDoc('members/' + uid, d => { if (me && me.uid === uid) { myMember = d; refresh(); } }, () => { delete subs.self; myMember = null; refresh(); }); });
+  const read = canRead();
+  sub('meta', read, () => be.watchDoc('meta/tree', d => { rMeta = d; remoteChanged(); }, () => { delete subs.meta; }));
+  sub('people', read, () => be.watchCol('people', o => { rPeople = o; remoteChanged(); }, () => { delete subs.people; }));
+  sub('members', isIn(), () => be.watchCol('members', o => { members = o; ui(); }, () => { delete subs.members; }));
+  sub('secret', isAdmin(), () => be.watchDoc('config/secret', d => { secret = d; ui(); }, () => { delete subs.secret; }));
+  if (!read && (tree || rMeta !== undefined)) { tree = null; base = null; rMeta = rPeople = undefined; photos = {}; undo = []; $('undo').disabled = true; if (selected) closePanel(); }
+  if (isIn()) wantGate = false;
+  if (was !== role && role !== 'loading') status(hint());
+  ui();
+}
+function remoteChanged() {
+  if (rMeta === undefined || rPeople === undefined || saveTimer || saving) return;
+  /* the shape and the profiles arrive separately; give a profile that is on its way a moment before drawing it blank */
+  clearTimeout(waitTimer);
+  if (rMeta && rPeople && !waited && Object.keys(rMeta.links || {}).some(id => !rPeople[id])) { waitTimer = setTimeout(() => { waited = true; remoteChanged(); }, 1200); return; }
+  waited = false;
+  const next = compose();
+  if (!next) { if (tree) { tree = null; base = null; ui(); } else drawGate(); return; }
+  if (tree && canon(next) === canon(tree)) { base = snap(tree); return; }
+  const first = !tree;
+  tree = next; base = snap(tree); loadPhotos();
+  if (selected && selected[0] !== '#' && !tree.people[selected]) closePanel();
+  if (first) status(hint());
+  ui();
+}
+function loadPhotos() {
+  Object.keys(tree.people).forEach(id => {
+    const at = tree.people[id].photoAt, have = photos[id];
+    if (!at) { if (have && !have.pending) delete photos[id]; return; }
+    if ((have && (have.at === at || have.pending)) || fetching[id] === at) return;
+    fetching[id] = at;
+    be.getPhoto(id, at).then(d => { delete fetching[id]; if (d && okPhoto(d.data) && tree && tree.people[id] && tree.people[id].photoAt === at) setPhoto(id, d.data, at); }, () => { delete fetching[id]; });
+  });
+  Object.keys(photos).forEach(id => { if (!tree.people[id]) delete photos[id]; });
+}
+
+/* ---------- screen ---------- */
+const LOCK_SVG = '<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><rect x="1.5" y="7" width="11" height="8" rx="1.5" fill="currentColor"/><path d="M4 7V4.6a3 3 0 0 1 6 0V7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+function buildHits() {
+  const had = hits.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  hits.textContent = '';
+  hits.style.width = L.W + 'px'; hits.style.height = L.H + 'px'; hits.style.transform = 'scale(' + zoom + ')';
+  const mk = (x, y, w, h, text, id) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'hit' + (selected === id ? ' on' : ''); b.dataset.id = id;
+    b.style.left = x + 'px'; b.style.top = y + 'px'; b.style.width = w + 'px'; b.style.height = h + 'px';
+    b.setAttribute('aria-label', text); hits.appendChild(b);
+    if (had === id) b.focus({ preventScroll: true });
+    return b;
+  };
+  const badge = (b, cls, left, top, html, text) => { const s = document.createElement('span'); s.className = cls; s.setAttribute('aria-hidden', 'true'); s.style.left = left + 'px'; s.style.top = top + 'px'; if (html) s.innerHTML = html; if (text) s.textContent = text; b.appendChild(s); };
+  const t = L.title; mk(t.x - 40, t.y - 6, t.w + 80, t.h + 28, canShape() ? 'Edit the title' : 'The title', '#title');
+  L.members.forEach(m => {
+    const p = tree.people[m.id], off = m.px - m.x + 6, locked = p.adminLock || p.selfLock, mine = me && p.owner === me.uid;
+    const b = mk(m.x - 6, m.y - 6, m.w + 12, m.h + 12, (canEdit(m.id) ? 'Edit ' : 'Open ') + label(p) + (locked ? ', locked' : ''), m.id);
+    if (!(photos[m.id] && photos[m.id].img) && canEdit(m.id)) badge(b, 'addp', off + m.pw - 44, m.ph - 38);
+    if (locked) badge(b, 'lockb', off + 14, 20, LOCK_SVG);
+    if (mine) badge(b, 'youb', off + (locked ? 52 : 14), 22, '', 'You');
+  });
+}
+function render() {
+  raf = 0;
+  $('save').disabled = $('more').disabled = !tree; $('add-rel').disabled = !canShape(); $('undo').hidden = !isIn();
+  if (!tree) { stage.hidden = true; return; }
+  stage.hidden = false;
+  L = layout();
+  const vw = Math.max(200, viewport.clientWidth - 32), vh = Math.max(200, viewport.clientHeight - 32);
+  if (zoomMode === 'fit') { const zf = Math.min(1, vw / L.W), zc = Math.min(zf, vh / L.H); zoom = Math.max(zc, Math.min(zf, .62)); }
+  zoom = clamp(zoom, .1, 2.4);
+  stage.style.width = Math.round(L.W * zoom) + 'px'; stage.style.height = Math.round(L.H * zoom) + 'px';
+  let k = zoom * (window.devicePixelRatio || 1);
+  if (L.W * k * L.H * k > 14e6) k = Math.sqrt(14e6 / (L.W * L.H));
+  cv.width = Math.round(L.W * k); cv.height = Math.round(L.H * k);
+  const c = cv.getContext('2d'); c.setTransform(cv.width / L.W, 0, 0, cv.height / L.H, 0, 0);
+  scene(c); buildHits();
+}
+const renderSoon = () => { if (!raf) raf = requestAnimationFrame(render); };
+function status(msg, err, sticky) {
+  const el = $('status'); el.textContent = msg; el.classList.toggle('err', !!err);
+  clearTimeout(statusTimer);
+  if (!sticky) statusTimer = setTimeout(() => { el.textContent = hint(); el.classList.remove('err'); }, 3200);
+}
+function setZoom(f) {
+  if (!L) return;
+  const rx = (viewport.scrollLeft + viewport.clientWidth / 2) / Math.max(1, viewport.scrollWidth), ry = (viewport.scrollTop + viewport.clientHeight / 2) / Math.max(1, viewport.scrollHeight);
+  if (f) { zoomMode = 'manual'; zoom = clamp(zoom * f, .1, 2.4); } else zoomMode = 'fit';
+  render();
+  viewport.scrollLeft = rx * viewport.scrollWidth - viewport.clientWidth / 2; viewport.scrollTop = ry * viewport.scrollHeight - viewport.clientHeight / 2;
+}
+function reveal(id) {
+  if (!L) return; let cx, cy;
+  if (id === '#title') { cx = L.title.x + L.title.w / 2; cy = L.title.y + L.title.h / 2; }
+  else { const m = L.members.find(k => k.id === id); if (!m) return; cx = m.cx; cy = m.y + m.h / 2; }
+  viewport.scrollTo({ left: cx * zoom + 16 - viewport.clientWidth / 2, top: cy * zoom + 16 - viewport.clientHeight / 2, behavior: 'smooth' });
+}
+
+/* ---------- saving: only the documents this visitor changed are written ---------- */
+function touch() { renderSoon(); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); status('Saving…', false, true); }
+function save(extra) {
+  clearTimeout(saveTimer); saveTimer = 0;
+  if (!tree || !base) return Promise.resolve();
+  const now = snap(tree), ops = Array.isArray(extra) ? extra.slice() : [];
+  if (now.meta !== base.meta) ops.push({ op: 'set', path: 'meta/tree', data: JSON.parse(now.meta) });
+  Object.keys(now.people).forEach(id => { if (now.people[id] !== base.people[id]) ops.push({ op: 'set', path: 'people/' + id, data: JSON.parse(now.people[id]) }); });
+  Object.keys(base.people).forEach(id => { if (!(id in now.people)) ops.push({ op: 'del', path: 'photos/' + id }, { op: 'del', path: 'people/' + id }); });
+  if (!ops.length) { status('Saved'); return Promise.resolve(); }
+  saving = true;
+  return be.commit(ops).then(() => {
+    saving = false; base = now;
+    /* what was just written is now what the database holds; later deliveries from it will agree */
+    if (rPeople) { rPeople = Object.assign({}, rPeople); ops.forEach(o => { const s = o.path.split('/'); if (o.path === 'meta/tree') rMeta = o.data; else if (s[0] === 'people') { if (o.op === 'del') delete rPeople[s[1]]; else rPeople[s[1]] = o.data; } }); }
+    if (!saveTimer) { status('Saved'); remoteChanged(); }
+  }, e => {
+    saving = false;
+    const back = compose(); if (back) { tree = back; base = snap(tree); loadPhotos(); if (selected && selected[0] !== '#' && !tree.people[selected]) closePanel(); ui(); }
+    status(e && e.code === 'permission-denied' ? 'That part is locked, so the change was not saved.' : 'Your last change did not save. Check your connection and try again.', true, true);
+    throw e;
+  });
+}
+const saveNow = extra => save(extra).catch(() => {});
+function pushUndo() { undo.push(JSON.stringify(tree)); if (undo.length > 40) undo.shift(); $('undo').disabled = false; }
+function typed(fn) { if (armed) { pushUndo(); armed = false; } fn(); touch(); }
+function change(fn) { pushUndo(); fn(); tree = sanitize(tree) || tree; touch(); }
+
+/* ---------- photos ---------- */
+function setPhoto(id, data, at, pending) {
+  const img = new Image();
+  img.onload = () => { photos[id] = { data, img, at, pending: !!pending }; renderSoon(); if (selected === id) updateCrop(); };
+  img.src = data;
+}
+const okPhoto = d => typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(d) && d.length < 360000;
+function shrink(img) {
+  const iw = img.naturalWidth, ih = img.naturalHeight, c = document.createElement('canvas'), x = c.getContext('2d');
+  let out = '';
+  for (const t of [[900, .86], [820, .82], [720, .8], [640, .76], [560, .72], [480, .68], [400, .6]]) {
+    const s = Math.min(1, t[0] / Math.max(iw, ih));
+    c.width = Math.max(1, Math.round(iw * s)); c.height = Math.max(1, Math.round(ih * s));
+    x.fillStyle = '#2a2724'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+    out = c.toDataURL('image/jpeg', t[1]);
+    if (out.length <= 230000) break;
+  }
+  return out;
+}
+const readPhoto = file => new Promise((yes, no) => {
+  const fr = new FileReader();
+  fr.onerror = () => no(new Error('read'));
+  fr.onload = () => { const img = new Image(); img.onerror = () => no(new Error('type')); img.onload = () => { const d = shrink(img); if (okPhoto(d)) yes(d); else no(new Error('size')); }; img.src = fr.result; };
+  fr.readAsDataURL(file);
+});
+function setMain(id, data) {
+  if (!canEdit(id)) { deny(); return; }
+  const at = Date.now();
+  Object.assign(tree.people[id], { fx: .5, fy: .3, z: 1, photoAt: at });
+  setPhoto(id, data, at, true); status('Saving the photo…', false, true);
+  save([{ op: 'set', path: 'photos/' + id, data: { data, at } }]).then(() => { if (photos[id]) photos[id].pending = false; }, () => { delete photos[id]; if (tree) loadPhotos(); renderSoon(); updateCrop(); });
+}
+function takeFile(file) {
+  const id = selected;
+  if (!file || !isPerson(id)) return;
+  if (!canEdit(id)) { deny(); return; }
+  status('Adding the photo…', false, true);
+  readPhoto(file).then(d => setMain(id, d), e => status(e.message === 'read' ? 'That file could not be read. Try another photo.' : 'That file is not a photo this browser can open. Try a JPG or PNG.', true));
+}
+function dropPhoto(id) {
+  if (!canEdit(id)) { deny(); return; }
+  delete photos[id]; tree.people[id].photoAt = 0; renderSoon(); updateCrop();
+  saveNow([{ op: 'del', path: 'photos/' + id }]);
+}
+const hasPhoto = () => !!(isPerson(selected) && photos[selected] && photos[selected].img);
+function cropBox() {
+  const ph = photos[selected], p = tree.people[selected], box = $('crop'), fw = box.clientWidth, fh = box.clientHeight;
+  const s = Math.max(fw / ph.img.naturalWidth, fh / ph.img.naturalHeight) * p.z;
+  return { fw, fh, dw: ph.img.naturalWidth * s, dh: ph.img.naturalHeight * s };
+}
+function updateCrop() {
+  const has = hasPhoto(), ok = isPerson(selected) && canEdit(selected), img = $('crop-img');
+  img.hidden = !has; $('crop-empty').hidden = has; $('photo-remove').hidden = !has || !ok; $('zoom-row').hidden = !has || !ok; $('crop-tip').hidden = !has || !ok;
+  $('upload-text').textContent = has ? 'Replace photo' : 'Upload photo'; $('upload-text').hidden = !ok;
+  if (!has) { img.removeAttribute('src'); return; }
+  if (img.src !== photos[selected].data) img.src = photos[selected].data;
+  const p = tree.people[selected], d = cropBox(); if (!d.fw) return;
+  img.style.width = d.dw + 'px'; img.style.height = d.dh + 'px';
+  img.style.left = -(d.dw - d.fw) * p.fx + 'px'; img.style.top = -(d.dh - d.fh) * p.fy + 'px';
+  $('f-zoom').value = p.z;
+}
+
+/* ---------- each person's extra photos ---------- */
+const albumPath = id => 'albums/' + id + '/items';
+function drawAlbum() {
+  const box = $('album'); box.textContent = '';
+  album.items.forEach((it, i) => {
+    const b = document.createElement('button'), im = document.createElement('img');
+    b.type = 'button'; b.className = 'thumb'; b.setAttribute('aria-label', 'Open photo ' + (i + 1)); im.alt = ''; im.src = it.data;
+    b.appendChild(im); b.onclick = () => { viewing = i; $('viewer-img').src = it.data; const ok = canEdit(album.id); $('v-use').hidden = $('v-del').hidden = !ok; $('viewer').showModal(); }; box.appendChild(b);
+  });
+  $('album-tip').textContent = album.loading ? 'Loading photos…' : album.items.length ? '' : 'None yet.';
+}
+function loadAlbum(id) {
+  album = { id, items: [], loading: true }; drawAlbum();
+  const done = items => { if (album.id !== id) return; album.items = items; album.loading = false; drawAlbum(); };
+  be.list(albumPath(id)).then(rows => done(rows.filter(x => okPhoto(x.data)).sort((a, b) => (+a.at || 0) - (+b.at || 0))), () => done([]));
+}
+function addAlbum(files) {
+  const id = album.id; if (!isPerson(id)) return;
+  if (!canEdit(id)) { deny(); return; }
+  const list = Array.from(files || []).slice(0, Math.max(0, 24 - album.items.length));
+  if (!list.length) { status('This person already has 24 extra photos.', true); return; }
+  status('Adding photos…', false, true);
+  let left = list.length, failed = 0;
+  list.forEach(file => readPhoto(file).then(data => {
+    const it = { id: '', data, at: Date.now() };
+    return be.add(albumPath(id), { data, at: it.at }).then(newKey => { it.id = newKey; if (album.id === id) { album.items.push(it); drawAlbum(); } });
+  }).catch(() => { failed++; }).then(() => { if (!--left) status(failed ? failed + ' of the photos could not be added.' : 'Photos added', !!failed); }));
+}
+function dropAlbum(i) {
+  const it = album.items[i], id = album.id; if (!it) return;
+  if (!canEdit(id)) { deny(); return; }
+  album.items.splice(i, 1); drawAlbum();
+  be.commit([{ op: 'del', path: albumPath(id) + '/' + it.id }]).catch(() => status('The photo could not be removed. Try again.', true));
+}
+
+/* ---------- data ----------
+   rootId is the first person of the couple in the top row. Each person may have a partner and kids.
+   The top couple and any partner may also have "sibs" (brothers and sisters shown beside them: uncles, aunts, in-laws),
+   and each of the top couple may have "up" (their own parents, shown one row above).
+   Dates are "YYYY-MM-DD" with zeros for the parts nobody knows. A couple's wedding date sits on the partner. */
+const str = (v, n) => typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').slice(0, n) : '';
+const num = (v, d, a, b) => typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : d;
+const ids = v => Array.isArray(v) ? v.filter(k => typeof k === 'string').slice(0, 40) : [];
+const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s !== '0000-00-00' ? s : '';
+const dp = s => okDate(s) ? { y: +s.slice(0, 4), m: clamp(+s.slice(5, 7), 0, 12), d: clamp(+s.slice(8, 10), 0, 31) } : { y: 0, m: 0, d: 0 };
+const showDate = s => { const q = dp(s), md = q.m ? MON[q.m - 1] + (q.d ? ' ' + q.d : '') : ''; return md + (q.y ? (md ? (q.d ? ', ' : ' ') : '') + q.y : ''); };
+const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false }, extra);
+const newId = () => 'p' + Math.random().toString(36).slice(2, 10);
+const label = p => p.name.trim() || p.role.trim() || 'this person';
+const findKey = fn => Object.keys(tree.people).find(k => fn(tree.people[k])) || null;
+const parentOf = id => findKey(p => p.kids.includes(id));
+const primaryOf = id => findKey(p => p.partner === id);
+const sibOwner = id => findKey(p => p.sibs.includes(id));
+const downOf = id => findKey(p => p.up === id);
+const isPerson = id => !!(id && id[0] !== '#' && tree && tree.people[id]);
+function kindOf(id) {
+  const p = tree.people[id];
+  if (id === tree.rootId) return 'root';
+  if (p.isPartner) { const o = primaryOf(id); return o === tree.rootId ? 'rootPartner' : o && downOf(o) ? 'upPartner' : 'partner'; }
+  return downOf(id) ? 'up' : sibOwner(id) ? 'sib' : 'kid';
+}
+/* what a new child of this person is to the main person */
+function childRole(owner) {
+  const k = kindOf(owner);
+  if (k === 'root') return 'Brother or sister';
+  if (k === 'sib' && ['root', 'rootPartner'].includes(kindOf(sibOwner(owner)))) return 'Cousin';
+  let star = findKey(p => p.featured); if (star && tree.people[star].isPartner) star = primaryOf(star);
+  const par = parentOf(owner);
+  return star && owner !== star && par && par === parentOf(star) ? 'Niece or nephew' : 'Child';
+}
+const canon = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.keys(v).sort().reduce((a, key) => (a[key] = v[key], a), {}) : v);
+
+function sanitize(d) {
+  if (!d || typeof d !== 'object' || !d.people || typeof d.people !== 'object') return null;
+  const all = {};
+  for (const id of Object.keys(d.people)) {
+    const p = d.people[id];
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || !p || typeof p !== 'object') continue;
+    all[id] = {
+      name: str(p.name, 60), ar: str(p.ar, 60), nick: str(p.nick, 40), role: str(p.role, 40),
+      born: okDate(p.born), place: str(p.place, 50), city: str(p.city, 50), note: str(p.note, 240), wed: okDate(p.wed),
+      featured: !!p.featured, pet: !!p.pet, isPartner: false,
+      partner: typeof p.partner === 'string' ? p.partner : null, up: typeof p.up === 'string' ? p.up : null,
+      kids: ids(p.kids), sibs: ids(p.sibs), fx: num(p.fx, .5, 0, 1), fy: num(p.fy, .3, 0, 1), z: num(p.z, 1, 1, 3),
+      photoAt: num(p.photoAt, 0, 0, 9e15), owner: typeof p.owner === 'string' && p.owner ? p.owner.slice(0, 128) : null, selfLock: !!p.selfLock, adminLock: !!p.adminLock
+    };
+  }
+  const rootId = typeof d.rootId === 'string' && all[d.rootId] ? d.rootId : null;
+  if (!rootId) return null;
+  const keep = {};
+  let star = false;
+  const visit = (id, kind) => {
+    const p = all[id];
+    if (!p || keep[id]) return false;
+    keep[id] = p;
+    p.featured = p.featured && !star; if (p.featured) star = true;
+    const isP = kind === 'partner' || kind === 'rootPartner' || kind === 'upPartner', isUp = kind === 'up' || kind === 'upPartner';
+    p.isPartner = isP;
+    if (isP) p.partner = null;
+    else if (p.partner && !visit(p.partner, kind === 'root' ? 'rootPartner' : kind === 'up' ? 'upPartner' : 'partner')) p.partner = null;
+    if (!isUp && (kind === 'root' || kind === 'rootPartner') && p.up && visit(p.up, 'up')) { /* kept */ } else p.up = null;
+    p.sibs = !isUp && (kind === 'root' || isP) ? p.sibs.filter(s => visit(s, 'sib')) : [];
+    p.kids = !isUp && !isP ? p.kids.filter(k => visit(k, 'kid')) : [];
+    return true;
+  };
+  visit(rootId, 'root');
+  const moments = (Array.isArray(d.moments) ? d.moments : []).map(m => m && typeof m === 'object'
+    ? { id: str(m.id, 20).replace(/[^\w-]/g, '') || newId(), date: okDate(m.date), text: str(m.text, 140) } : null)
+    .filter(m => m && m.date && m.text.trim()).slice(0, 100);
+  return { v: 1, title: str(d.title, 48) || 'Family Tree', theme: THEMES[d.theme] ? d.theme : 'onyx', details: d.details !== false, locked: !!d.locked, moments, rootId, people: keep };
+}
+const starter = () => sanitize({ title: 'Our Family', rootId: 'pa', people: {
+  pa: { role: 'Father', partner: 'pb', kids: ['pc'] }, pb: { role: 'Mother' }, pc: { role: 'You', featured: true } } });
+
+/* ---------- text measuring ---------- */
+function font(c, weight, size, fam, italic) { c.font = (italic ? 'italic ' : '') + weight + ' ' + size + 'px ' + fam; }
+function wrap(c, text, maxW) {
+  const lines = []; let cur = '';
+  for (const w of text.split(/\s+/).filter(Boolean)) {
+    const t = cur ? cur + ' ' + w : w;
+    if (cur && c.measureText(t).width > maxW) { lines.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [''];
+}
+function fit(c, text, maxW, weight, fam, from, min, italic) {
+  for (let s = from; s >= min; s--) {
+    font(c, weight, s, fam, italic);
+    const lines = wrap(c, text, maxW);
+    if (lines.length <= 2 && lines.every(l => c.measureText(l).width <= maxW)) return { size: s, lines };
+  }
+  font(c, weight, min, fam, italic);
+  const lines = wrap(c, text, maxW).slice(0, 2).map(l => {
+    if (c.measureText(l).width <= maxW) return l;
+    while (l.length > 1 && c.measureText(l + '…').width > maxW) l = l.slice(0, -1);
+    return l + '…';
+  });
+  return { size: min, lines };
+}
+function plateLines(t) {
+  if (t.length <= 13 || !/\s/.test(t)) return [t];
+  const mid = t.length / 2; let best = -1;
+  for (let i = 0; i < t.length; i++) if (t[i] === ' ' && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
+  return [t.slice(0, best), t.slice(best + 1)];
+}
+
+/* ---------- layout ---------- */
+const rowsH = rows => rows.reduce((s, r) => s + r.lines.length * r.lh + 3, 0);
+function measure(id) {
+  const p = tree.people[id], name = p.name.trim(), role = p.role.trim(), feat = p.featured, maxW = feat ? 300 : CARD.w + 14;
+  const mk = (t, size, italic, col) => { const f = fit(mctx, t, maxW, 500, FS, size, 12, italic); return { lines: f.lines, size: f.size, italic, col, lh: Math.round(f.size * 1.2) }; };
+  const pre = [], post = [];
+  if (p.ar.trim()) pre.push(mk(p.ar.trim(), feat ? 23 : 20, false, 'name'));
+  if (p.nick.trim()) pre.push(mk('“' + p.nick.trim() + '”', feat ? 18 : 16, true, 'ghost'));
+  if (name && role) post.push(mk(role, feat ? 19 : 17, true, 'role'));
+  if (tree.details) {
+    const b = showDate(p.born), pl = p.place.trim();
+    if (b || pl) post.push(mk('Born' + (b ? ' ' + b : '') + (pl ? ' in ' + pl : ''), 15, false, 'ghost'));
+    if (p.city.trim()) post.push(mk('Lives in ' + p.city.trim(), 15, false, 'ghost'));
+  }
+  if (feat) {
+    const lines = plateLines((name || role || 'Add name').toUpperCase());
+    let s = 27; const maxInner = 238;
+    const widest = () => Math.max(...lines.map(l => mctx.measureText(l).width));
+    font(mctx, 700, s, FD);
+    while (s > 13 && widest() > maxInner) { s--; font(mctx, 700, s, FD); }
+    const plateW = Math.max(214, Math.min(maxInner, widest()) + 50), plateH = Math.round(24 + lines.length * s * 1.24), rows = pre.concat(post);
+    return { id, feat: true, pw: FEAT.w, ph: FEAT.h, w: Math.max(FEAT.w, plateW + 84), lines, size: s, plateW, plateH, rows,
+      h: FEAT.h - 8 + plateH + 36 + rowsH(rows) };
+  }
+  const ghost = !name, f = fit(mctx, name || role || 'Add name', maxW, ghost ? 500 : 600, FS, 25, 16, ghost), lh = Math.round(f.size * 1.12);
+  return { id, feat: false, pw: CARD.w, ph: CARD.h, w: maxW, lines: f.lines, size: f.size, lh, ghost, pre, post,
+    h: CARD.h + 14 + f.lines.length * lh + rowsH(pre) + 12 + rowsH(post) };
+}
+function layout() {
+  const P = tree.people, rowH = [], seen = new Set(), cores = [], members = [], groups = [];
+  const ok = id => P[id] && !seen.has(id);
+  const unit = id => {
+    seen.add(id);
+    const ms = [measure(id)], p = P[id];
+    if (p.partner && ok(p.partner)) { seen.add(p.partner); ms.push(measure(p.partner)); }
+    const top = Math.max(...ms.map(m => m.ph)); let x = 0;
+    ms.forEach((m, i) => { m.dx = x; m.dy = (top - m.ph) / 2; x += m.w + (i < ms.length - 1 ? CG : 0); });
+    return { id, members: ms, unitW: x, unitH: Math.max(...ms.map(m => m.dy + m.h)), kids: [] };
+  };
+  const span = list => list.reduce((s, k) => s + k.subW, 0) + SG * Math.max(0, list.length - 1);
+  const block = (id, depth) => {
+    const c = unit(id); c.depth = depth; rowH[depth] = Math.max(rowH[depth] || 0, c.unitH);
+    P[id].kids.forEach(k => { if (ok(k)) c.kids.push(block(k, depth + 1)); });
+    c.kidsW = span(c.kids); c.subW = Math.max(c.unitW, c.kidsW);
+    const left = [], right = [], q = c.members[1], uo = (c.subW - c.unitW) / 2;
+    P[id].sibs.forEach(s => { if (ok(s)) left.push(block(s, depth)); });
+    if (q) P[q.id].sibs.forEach(s => { if (ok(s)) right.push(block(s, depth)); });
+    /* a relative with nobody below them ("flat") sits right beside the couple; one with children stays clear of the rows below */
+    let top = uo, low = 0;
+    for (let i = left.length - 1; i >= 0; i--) { const s = left[i]; s.off = (s.flat ? top : Math.min(top, low)) - SG - s.subW; top = s.off; if (!s.flat) low = s.off; }
+    top = uo + c.unitW; low = c.subW;
+    right.forEach(s => { s.off = (s.flat ? top : Math.max(top, low)) + SG; top = s.off + s.subW; if (!s.flat) low = top; });
+    const sibs = left.concat(right), lo = Math.min(0, ...sibs.map(s => s.off)), hi = Math.max(c.subW, ...sibs.map(s => s.off + s.subW));
+    sibs.forEach(s => { s.off -= lo; });
+    return { core: c, left, right, sibs, depth, coreOff: -lo, subW: hi - lo, flat: !c.kids.length && sibs.every(s => s.flat) };
+  };
+  const root = block(tree.rootId, 0), ups = [];
+  root.core.members.forEach(m => { const g = P[m.id].up; if (g && ok(g)) { const u = unit(g); u.below = m.id; ups.push(u); } });
+  const upH = ups.length ? Math.max(...ups.map(u => u.unitH)) : 0, y0 = PADT + TITLE_H;
+  const rowY = []; let y = y0 + (upH ? upH + VG : 0);
+  rowH.forEach((h, d) => { rowY[d] = y; y += h + VG; });
+  const H = Math.round(y - VG + PADB);
+
+  const setM = u => u.members.forEach(m => { m.x = u.x + m.dx; m.y = u.y + m.dy; m.cx = m.x + m.w / 2; m.px = m.cx - m.pw / 2; m.py = m.y; members.push(m); });
+  const placeBlock = (b, x0) => {
+    const c = b.core, cx0 = x0 + b.coreOff;
+    c.x = cx0 + (c.subW - c.unitW) / 2; c.y = rowY[c.depth]; setM(c); cores.push(c);
+    let kx = cx0 + (c.subW - c.kidsW) / 2;
+    c.kids.forEach(k => { placeBlock(k, kx); kx += k.subW + SG; });
+    b.sibs.forEach(s => placeBlock(s, x0 + s.off));
+    const a = b.core.members[0], q = b.core.members[1], top = rowY[b.depth];
+    if (b.left.length || P[a.id].up) groups.push({ ms: b.left.map(l => l.core.members[0]).concat([a]), top, owner: a.id });
+    if (q && (b.right.length || P[q.id].up)) groups.push({ ms: [q].concat(b.right.map(r => r.core.members[0])), top, owner: q.id });
+  };
+  placeBlock(root, 0);
+  ups.forEach(u => {
+    const g = groups.find(k => k.owner === u.below), xs = g.ms.map(m => m.cx), a = u.members[0], b = u.members[1];
+    u.x = (Math.min(...xs) + Math.max(...xs)) / 2 - (b ? (a.dx + a.w / 2 + b.dx + b.w / 2) / 2 : a.w / 2); u.y = y0; g.up = u;
+  });
+  if (ups.length === 2) { const over = ups[0].x + ups[0].unitW + SG - ups[1].x; if (over > 0) { ups[0].x -= over / 2; ups[1].x += over / 2; } }
+  ups.forEach(setM);
+
+  const minX = Math.min(...members.map(m => m.x)), maxX = Math.max(...members.map(m => m.x + m.w));
+  const inner = Math.max(maxX - minX, 600), W = Math.round(inner + 2 * PADX), sh = PADX - minX + (inner - (maxX - minX)) / 2;
+  members.forEach(m => { m.x += sh; m.cx += sh; m.px += sh; });
+
+  const segs = [], joints = [], notes = [];
+  const link = (a, b, bottom, kids) => {
+    const jy = bottom + 34, by = bottom + 66; let ax = a.cx;
+    if (b) {
+      segs.push([a.cx, a.y + a.h + 8, a.cx, jy], [b.cx, b.y + b.h + 8, b.cx, jy], [a.cx, jy, b.cx, jy]);
+      ax = (a.cx + b.cx) / 2; joints.push([ax, jy, 6]);
+      if (kids.length) segs.push([ax, jy, ax, by]);
+      const w = P[b.id].wed, q = dp(w);
+      if (w) notes.push({ x: ax, y: jy - 16, max: Math.abs(b.cx - a.cx) - 20, text: 'Married ' + showDate(w), short: q.y ? 'Married ' + q.y : '' });
+    } else if (kids.length) segs.push([ax, a.y + a.h + 8, ax, by]);
+    if (!kids.length) return;
+    const xs = kids.map(m => m.cx), lo = Math.min(ax, ...xs), hi = Math.max(ax, ...xs);
+    if (hi - lo > 1) { segs.push([lo, by, hi, by]); joints.push([ax, by, 4.5]); }
+    kids.forEach(m => { segs.push([m.cx, by, m.cx, m.y - 4]); joints.push([m.cx, m.y - 1, 5]); });
+  };
+  cores.forEach(u => link(u.members[0], u.members[1], rowY[u.depth] + rowH[u.depth], u.kids.map(k => k.core.members[0])));
+  groups.forEach(g => {
+    if (g.up) { link(g.up.members[0], g.up.members[1], y0 + upH, g.ms); return; }
+    if (g.ms.length < 2) return;
+    const xs = g.ms.map(m => m.cx), by = g.top - 24;
+    segs.push([Math.min(...xs), by, Math.max(...xs), by]);
+    g.ms.forEach(m => { segs.push([m.cx, by, m.cx, m.y - 4]); joints.push([m.cx, m.y - 1, 5]); });
+  });
+
+  const text = (tree.title || 'Family Tree').toUpperCase();
+  let ts = 42;
+  const tw = () => { font(mctx, 700, ts, FD); if ('letterSpacing' in mctx) mctx.letterSpacing = '2px'; const w = mctx.measureText(text).width; if ('letterSpacing' in mctx) mctx.letterSpacing = '0px'; return w; };
+  while (ts > 18 && tw() > W - 2 * PADX - 180) ts--;
+  const bw = Math.min(W - 2 * PADX, Math.max(tw() + 190, 470));
+  const star = members.find(m => m.feat);
+  return { W, H, members, segs, joints, notes,
+    title: { text, size: ts, x: (W - bw) / 2, y: PADT, w: bw, h: 72 },
+    focus: star ? { x: star.cx, y: star.py + star.ph / 2 } : { x: W / 2, y: H * .45 } };
+}
+
+/* ---------- painting ---------- */
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function metal(c, x0, y0, x1, y1) {
+  const g = c.createLinearGradient(x0, y0, x1, y1);
+  [0, .16, .4, .58, .8, 1].forEach((s, i) => g.addColorStop(s, T.metal[i]));
+  return g;
+}
+function ink(c, y0, y1) {
+  const g = c.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, T.ink[0]); g.addColorStop(.5, T.ink[1]); g.addColorStop(1, T.ink[2]);
+  return g;
+}
+function plateFill(c, y, h) {
+  const g = c.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, T.plate[0]); g.addColorStop(.55, T.plate[1]); g.addColorStop(1, T.plate[2]);
+  return g;
+}
+function diamond(c, x, y, r) {
+  c.save(); c.translate(x, y); c.rotate(Math.PI / 4);
+  c.shadowColor = 'rgba(' + T.halo + ',.8)'; c.shadowBlur = 6;
+  c.fillStyle = metal(c, -r, -r, r, r); c.fillRect(-r * .72, -r * .72, r * 1.44, r * 1.44);
+  c.restore();
+}
+function star5(c, x, y, r) {
+  c.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .42 : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+  c.closePath(); c.fill();
+}
+function rule(c, cx, y, w) {
+  const g = c.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
+  g.addColorStop(0, A(0)); g.addColorStop(.5, A(.95)); g.addColorStop(1, A(0));
+  c.fillStyle = g; c.fillRect(cx - w / 2, y, w, 1.2);
+  c.save(); c.translate(cx, y + .6); c.rotate(Math.PI / 4); c.fillStyle = T.ink[1]; c.fillRect(-2.4, -2.4, 4.8, 4.8); c.restore();
+}
+function laurel(c, x, cy, R, dir) {
+  c.save(); c.translate(x, cy); c.scale(dir, 1);
+  const rx = R * .5, ry = R, n = 8;
+  c.strokeStyle = T.leaf[1]; c.lineWidth = 1.3; c.beginPath();
+  for (let i = 0; i <= 24; i++) { const a = (78 - i / 24 * 156) * Math.PI / 180, px = Math.cos(a) * rx, py = Math.sin(a) * ry; if (i) c.lineTo(px, py); else c.moveTo(px, py); }
+  c.stroke();
+  for (let i = 0; i < n; i++) {
+    const a = (70 - i / (n - 1) * 146) * Math.PI / 180, px = Math.cos(a) * rx, py = Math.sin(a) * ry;
+    const way = Math.atan2(-Math.cos(a) * ry, Math.sin(a) * rx);
+    [-.62, .62].forEach(off => {
+      c.save(); c.translate(px, py); c.rotate(way + off);
+      c.beginPath(); c.ellipse(9, 0, 9, 3.3, 0, 0, 6.2832);
+      c.fillStyle = off < 0 ? T.leaf[0] : T.leaf[1]; c.fill(); c.restore();
+    });
+  }
+  c.restore();
+}
+function portrait(c, m, p, x, y, w, h) {
+  const ph = photos[m.id], cx = x + w / 2;
+  c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
+  if (ph && ph.img) {
+    const iw = ph.img.naturalWidth, ih = ph.img.naturalHeight, s = Math.max(w / iw, h / ih) * p.z, sw = w / s, sh = h / s;
+    c.drawImage(ph.img, (iw - sw) * p.fx, (ih - sh) * p.fy, sw, sh, x, y, w, h);
+    const v = c.createRadialGradient(cx, y + h * .45, w * .4, cx, y + h / 2, h * .85);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.4)');
+    c.fillStyle = v; c.fillRect(x, y, w, h);
+  } else {
+    const g = c.createRadialGradient(cx, y + h * .36, w * .08, cx, y + h * .5, h * .8);
+    g.addColorStop(0, '#5d574d'); g.addColorStop(.55, '#2e2a25'); g.addColorStop(1, '#13110f');
+    c.fillStyle = g; c.fillRect(x, y, w, h);
+    c.fillStyle = '#181512'; c.strokeStyle = A(.28); c.lineWidth = 1.2;
+    c.beginPath();
+    if (p.pet) {
+      const hy = y + h * .56, hw = w * .27;
+      c.moveTo(cx - hw, hy - h * .04); c.lineTo(cx - hw * .92, hy - h * .3); c.lineTo(cx - hw * .3, hy - h * .17);
+      c.quadraticCurveTo(cx, hy - h * .2, cx + hw * .3, hy - h * .17);
+      c.lineTo(cx + hw * .92, hy - h * .3); c.lineTo(cx + hw, hy - h * .04);
+      c.bezierCurveTo(cx + hw * 1.25, hy + h * .16, cx + hw * 1.6, y + h * .82, cx + hw * 1.7, y + h + 4);
+      c.lineTo(cx - hw * 1.7, y + h + 4);
+      c.bezierCurveTo(cx - hw * 1.6, y + h * .82, cx - hw * 1.25, hy + h * .16, cx - hw, hy - h * .04);
+    } else {
+      c.ellipse(cx, y + h * .4, w * .17, h * .185, 0, 0, 6.2832);
+      c.moveTo(x + w * .05, y + h + 4);
+      c.bezierCurveTo(x + w * .07, y + h * .7, x + w * .34, y + h * .66, cx, y + h * .66);
+      c.bezierCurveTo(x + w * .66, y + h * .66, x + w * .93, y + h * .7, x + w * .95, y + h + 4);
+    }
+    c.closePath(); c.fill(); c.stroke();
+  }
+  c.restore();
+}
+function textRows(c, rows, cx, y) {
+  rows.forEach(r => { font(c, 500, r.size, FS, r.italic); c.fillStyle = T[r.col]; r.lines.forEach(l => { c.fillText(l, cx, y); y += r.lh; }); y += 3; });
+  return y;
+}
+function member(c, m) {
+  const p = tree.people[m.id]; if (!p) return;
+  const x = m.px, y = m.py, w = m.pw, h = m.ph, b = m.feat ? 11 : 8;
+  c.save(); c.shadowColor = 'rgba(' + T.halo + ',.5)'; c.shadowBlur = m.feat ? 44 : 24;
+  c.fillStyle = metal(c, x, y, x + w, y + h); c.fillRect(x, y, w, h); c.restore();
+  c.lineWidth = 1; c.strokeStyle = 'rgba(255,252,236,.85)'; c.strokeRect(x + .5, y + .5, w - 1, h - 1);
+  c.strokeStyle = 'rgba(0,0,0,.38)'; c.strokeRect(x + b * .5, y + b * .5, w - b, h - b);
+  const ix = x + b, iy = y + b, iw = w - 2 * b, ih = h - 2 * b, q = m.feat ? 5 : 4;
+  c.fillStyle = '#090705'; c.fillRect(ix, iy, iw, ih);
+  c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeRect(ix - .5, iy - .5, iw + 1, ih + 1);
+  portrait(c, m, p, ix + q, iy + q, iw - 2 * q, ih - 2 * q);
+  c.strokeStyle = A(.95); c.strokeRect(ix + q - .5, iy + q - .5, iw - 2 * q + 1, ih - 2 * q + 1);
+  const r = m.feat ? 7 : 5;
+  [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].forEach(k => diamond(c, k[0], k[1], r));
+
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  if (m.feat) {
+    const px = m.cx - m.plateW / 2, py = y + h - 8, pw = m.plateW, pH = m.plateH;
+    laurel(c, px + 2, py + pH / 2, pH * .72, -1); laurel(c, px + pw - 2, py + pH / 2, pH * .72, 1);
+    c.save(); c.shadowColor = 'rgba(0,0,0,.8)'; c.shadowBlur = 18; c.fillStyle = plateFill(c, py, pH); c.fillRect(px, py, pw, pH); c.restore();
+    c.strokeStyle = metal(c, px, py, px + pw, py + pH); c.lineWidth = 2.5; c.strokeRect(px + 1.25, py + 1.25, pw - 2.5, pH - 2.5);
+    c.strokeStyle = A(.55); c.lineWidth = 1; c.strokeRect(px + 6.5, py + 6.5, pw - 13, pH - 13);
+    font(c, 700, m.size, FD);
+    const lh = m.size * 1.24, top = py + (pH - m.lines.length * lh) / 2 + m.size * .14;
+    c.fillStyle = ink(c, top, top + m.lines.length * lh);
+    m.lines.forEach((l, i) => c.fillText(l, m.cx, top + i * lh));
+    c.fillStyle = T.ink[1];
+    [-24, 0, 24].forEach(dx => star5(c, m.cx + dx, py + pH + 19, 6.5));
+    textRows(c, m.rows, m.cx, py + pH + 36);
+    return;
+  }
+  let ty = y + h + 14, widest = 0;
+  font(c, m.ghost ? 500 : 600, m.size, FS, m.ghost);
+  c.fillStyle = m.ghost ? T.ghost : T.name;
+  m.lines.forEach(l => { c.fillText(l, m.cx, ty); widest = Math.max(widest, c.measureText(l).width); ty += m.lh; });
+  ty = textRows(c, m.pre, m.cx, ty);
+  rule(c, m.cx, ty + 3, Math.min(m.w, widest + 44));
+  textRows(c, m.post, m.cx, ty + 12);
+}
+function ribbon(c) {
+  const t = L.title, x = t.x, y = t.y, w = t.w, h = t.h, d = 16;
+  [[-1, x], [1, x + w]].forEach(k => {
+    const dir = k[0], ex = k[1], a = ex - dir * 30, o = ex + dir * 38;
+    c.beginPath(); c.moveTo(a, y + d); c.lineTo(o, y + d); c.lineTo(o - dir * 16, y + d + h / 2); c.lineTo(o, y + d + h); c.lineTo(a, y + d + h); c.closePath();
+    c.fillStyle = T.tail; c.fill(); c.strokeStyle = T.metal[4]; c.lineWidth = 1.5; c.stroke();
+    c.beginPath(); c.moveTo(ex, y + h); c.lineTo(a, y + h); c.lineTo(a, y + h + d); c.closePath(); c.fillStyle = T.fold; c.fill();
+  });
+  c.save(); c.shadowColor = 'rgba(' + T.halo + ',.4)'; c.shadowBlur = 34; c.fillStyle = plateFill(c, y, h); c.fillRect(x, y, w, h); c.restore();
+  c.strokeStyle = metal(c, x, y, x + w, y + h); c.lineWidth = 3; c.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+  c.strokeStyle = A(.6); c.lineWidth = 1; c.strokeRect(x + 7.5, y + 7.5, w - 15, h - 15);
+  font(c, 700, t.size, FD); c.textAlign = 'center'; c.textBaseline = 'middle';
+  if ('letterSpacing' in c) c.letterSpacing = '2px';
+  c.fillStyle = ink(c, y + h * .24, y + h * .8); c.fillText(t.text, x + w / 2 + 1, y + h / 2 + 2);
+  if ('letterSpacing' in c) c.letterSpacing = '0px';
+  c.fillStyle = T.ink[1]; star5(c, x + 34, y + h / 2, 9); star5(c, x + w - 34, y + h / 2, 9);
+}
+function scene(c) {
+  T = THEMES[tree.theme] || THEMES.onyx;
+  const W = L.W, H = L.H, rnd = mulberry(9173 + L.members.length * 131);
+  c.fillStyle = T.bg; c.fillRect(0, 0, W, H);
+  const g = c.createRadialGradient(L.focus.x, L.focus.y, 0, L.focus.x, L.focus.y, Math.max(W, H) * .62);
+  g.addColorStop(0, 'rgba(' + T.glow + ',.36)'); g.addColorStop(.45, 'rgba(' + T.glow + ',.14)'); g.addColorStop(1, 'rgba(' + T.glow + ',0)');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+
+  /* metal dust: a faint field everywhere, thick along the branches and around every frame */
+  const gauss = () => { let u = 0; while (!u) u = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.2832 * rnd()); };
+  const dot = (x, y, a, s) => { c.globalAlpha = a; c.fillStyle = T.dust[(rnd() * T.dust.length) | 0]; c.fillRect(x, y, s, s); };
+  c.save(); c.globalCompositeOperation = 'lighter';
+  for (let i = 0, n = W * H / 2400; i < n; i++) dot(rnd() * W, rnd() * H, .08 + rnd() * .3, .6 + rnd() * 1.1);
+  L.segs.forEach(s => { const len = Math.hypot(s[2] - s[0], s[3] - s[1]); for (let i = 0, n = len * .9; i < n; i++) { const t = rnd(); dot(s[0] + (s[2] - s[0]) * t + gauss() * 13, s[1] + (s[3] - s[1]) * t + gauss() * 13, .15 + rnd() * .55, .6 + rnd() * 1.5); } });
+  const boxes = L.members.map(m => [m.px, m.py, m.pw, m.ph, m.feat ? 1.6 : .9, m.feat ? 21 : 15]);
+  boxes.push([L.title.x, L.title.y, L.title.w, L.title.h, .8, 15]);
+  const edge = (b, d) => d < b[2] ? [b[0] + d, b[1]] : d < b[2] + b[3] ? [b[0] + b[2], b[1] + d - b[2]] : d < 2 * b[2] + b[3] ? [b[0] + 2 * b[2] + b[3] - d, b[1] + b[3]] : [b[0], b[1] + 2 * (b[2] + b[3]) - d];
+  boxes.forEach(b => { const per = 2 * (b[2] + b[3]); for (let i = 0, n = per * b[4]; i < n; i++) { const e = edge(b, rnd() * per); dot(e[0] + gauss() * b[5], e[1] + gauss() * b[5], .15 + rnd() * .6, .6 + rnd() * 1.6); } });
+  c.restore(); c.globalAlpha = 1;
+
+  c.strokeStyle = A(.6); c.lineWidth = 1.5; c.strokeRect(18, 18, W - 36, H - 36);
+  c.strokeStyle = A(.28); c.lineWidth = 1; c.strokeRect(25.5, 25.5, W - 51, H - 51);
+  [[18, 18], [W - 18, 18], [18, H - 18], [W - 18, H - 18]].forEach(k => diamond(c, k[0], k[1], 6));
+
+  ribbon(c);
+  c.save(); c.lineWidth = 2; c.lineCap = 'round'; c.strokeStyle = T.line; c.shadowColor = 'rgba(' + T.halo + ',.75)'; c.shadowBlur = 9;
+  c.beginPath(); L.segs.forEach(s => { c.moveTo(s[0], s[1]); c.lineTo(s[2], s[3]); }); c.stroke(); c.restore();
+  L.joints.forEach(j => diamond(c, j[0], j[1], j[2]));
+  c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 500, 15, FS, true); c.fillStyle = T.role;
+  L.notes.forEach(n => { const t = c.measureText(n.text).width <= n.max ? n.text : n.short && c.measureText(n.short).width <= n.max ? n.short : ''; if (t) c.fillText(t, n.x, n.y); });
+  L.members.forEach(m => member(c, m));
+
+  /* glints */
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const glint = (x, y, r, a) => {
+    c.globalAlpha = a;
+    const gg = c.createRadialGradient(x, y, 0, x, y, r * 1.6);
+    gg.addColorStop(0, 'rgba(255,246,224,.95)'); gg.addColorStop(.3, 'rgba(' + T.halo + ',.4)'); gg.addColorStop(1, 'rgba(' + T.halo + ',0)');
+    c.fillStyle = gg; c.beginPath(); c.arc(x, y, r * 1.6, 0, 6.2832); c.fill();
+    const k = r * .11; c.fillStyle = '#fffaf0'; c.beginPath();
+    c.moveTo(x, y - r * 2.1); c.lineTo(x + k, y - k); c.lineTo(x + r * 2.1, y); c.lineTo(x + k, y + k);
+    c.lineTo(x, y + r * 2.1); c.lineTo(x - k, y + k); c.lineTo(x - r * 2.1, y); c.lineTo(x - k, y - k); c.closePath(); c.fill();
+  };
+  boxes.forEach(b => { const per = 2 * (b[2] + b[3]); for (let i = 0, n = b[4] > 1 ? 5 : 2; i < n; i++) { const e = edge(b, rnd() * per); glint(e[0] + gauss() * 6, e[1] + gauss() * 6, 2.5 + rnd() * 4, .5 + rnd() * .5); } });
+  for (let i = 0, n = W * H / 90000; i < n; i++) glint(rnd() * W, rnd() * H, 1.5 + rnd() * 3, .3 + rnd() * .5);
+  c.restore(); c.globalAlpha = 1;
+}
+
+/* ---------- dates in the panel ---------- */
+function date3(key, what) {
+  const box = $('d-' + key), sel = document.createElement('select'), d = document.createElement('input'), y = document.createElement('input');
+  sel.id = key + '-month'; sel.setAttribute('aria-label', what + ' month');
+  ['Month'].concat(MON).forEach((t, i) => { const o = document.createElement('option'); o.value = i ? String(i) : ''; o.textContent = t; sel.appendChild(o); });
+  d.type = y.type = 'number'; d.inputMode = y.inputMode = 'numeric';
+  d.id = key + '-day'; d.min = 1; d.max = 31; d.placeholder = 'Day'; d.setAttribute('aria-label', what + ' day');
+  y.id = key + '-year'; y.min = 1000; y.max = 2100; y.placeholder = 'Year'; y.setAttribute('aria-label', what + ' year');
+  box.append(sel, d, y);
+  const els = [sel, d, y], pad = (n, w) => String(n).padStart(w, '0');
+  return {
+    get() { const yy = Math.floor(+y.value) || 0, mm = +sel.value || 0, dd = mm ? clamp(Math.floor(+d.value) || 0, 0, 31) : 0, yk = yy >= 1000 && yy <= 2100 ? yy : 0; return okDate(pad(yk, 4) + '-' + pad(mm, 2) + '-' + pad(dd, 2)); },
+    set(s) { if (els.includes(document.activeElement)) return; const q = dp(s); sel.value = q.m ? String(q.m) : ''; d.value = q.d || ''; y.value = q.y || ''; },
+    on(fn) { els.forEach(el => el.addEventListener('input', fn)); },
+    off(v) { els.forEach(el => { el.disabled = !!v; }); }
+  };
+}
+const bornIn = date3('b', 'Birth'), wedIn = date3('w', 'Wedding'), momentIn = date3('m', 'Moment');
+const TEXT = [['f-name', 'name', 60], ['f-ar', 'ar', 60], ['f-nick', 'nick', 40], ['f-role', 'role', 40], ['f-place', 'place', 50], ['f-city', 'city', 50], ['f-note', 'note', 240]];
+const coupleKey = id => { const p = tree.people[id]; return p.isPartner ? id : p.partner; };
+
+/* ---------- lists: find, birthdays, timeline, colors ---------- */
+function rowButton(main, side, fn, swatch) {
+  const li = document.createElement('li'), b = document.createElement('button'), a = document.createElement('span');
+  b.type = 'button'; b.className = 'rowb'; a.className = 'main'; a.textContent = main;
+  if (swatch) { const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = swatch; b.appendChild(sw); }
+  b.appendChild(a);
+  if (side) { const s = document.createElement('small'); s.textContent = side; b.appendChild(s); }
+  b.onclick = fn; li.appendChild(b); return li;
+}
+function fillFind() {
+  const q = $('f-find').value.trim().toLowerCase(), box = $('find-list'); box.textContent = '';
+  Object.keys(tree.people).map(id => ({ id, p: tree.people[id] }))
+    .filter(x => !q || [x.p.name, x.p.ar, x.p.nick, x.p.role, x.p.city, x.p.place].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => label(a.p).localeCompare(label(b.p)))
+    .forEach(x => box.appendChild(rowButton(label(x.p), x.p.name.trim() ? x.p.role : '', () => openPanel(x.id))));
+  if (!box.children.length) { const li = document.createElement('li'); li.className = 'tip'; li.textContent = 'Nobody in the tree matches that.'; box.appendChild(li); }
+}
+function fillBdays() {
+  const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()), box = $('bday-list'); box.textContent = '';
+  const rows = Object.keys(tree.people).map(id => {
+    const p = tree.people[id], q = dp(p.born); if (!q.m || !q.d) return null;
+    let next = new Date(today.getFullYear(), q.m - 1, q.d); if (next < today) next = new Date(today.getFullYear() + 1, q.m - 1, q.d);
+    return { id, p, q, days: Math.round((next - today) / 864e5), age: q.y ? next.getFullYear() - q.y : 0 };
+  }).filter(Boolean).sort((a, b) => a.days - b.days);
+  rows.forEach(r => box.appendChild(rowButton(label(r.p) + (r.age > 0 ? ', turning ' + r.age : ''), MON[r.q.m - 1] + ' ' + r.q.d + (r.days ? ', in ' + r.days + (r.days === 1 ? ' day' : ' days') : ', today'), () => openPanel(r.id))));
+  $('bday-tip').textContent = rows.length ? 'Soonest first.' : 'No birthdays yet. Open a person and fill in the month and day they were born.';
+}
+function fillTime() {
+  const P = tree.people, ev = [], box = $('time-list'); box.textContent = '';
+  Object.keys(P).forEach(id => {
+    const p = P[id];
+    if (dp(p.born).y) ev.push({ date: p.born, text: label(p) + ' was born' + (p.place.trim() ? ' in ' + p.place.trim() : '') });
+    if (p.isPartner && dp(p.wed).y) { const o = primaryOf(id); if (o) ev.push({ date: p.wed, text: label(P[o]) + ' and ' + label(p) + ' were married' }); }
+  });
+  tree.moments.forEach(m => ev.push({ date: m.date, text: m.text, mid: m.id }));
+  ev.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).forEach(e => {
+    const row = document.createElement('div'), t = document.createElement('time'), s = document.createElement('span');
+    row.className = 'ev'; t.textContent = showDate(e.date); s.textContent = e.text; row.append(t, s);
+    if (e.mid && canShape()) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Remove'; b.setAttribute('aria-label', 'Remove ' + e.text); b.onclick = () => { change(() => { tree.moments = tree.moments.filter(m => m.id !== e.mid); }); fillTime(); }; row.appendChild(b); }
+    box.appendChild(row);
+  });
+  if (!ev.length) { const p = document.createElement('p'); p.className = 'tip'; p.textContent = 'Nothing on the timeline yet.'; box.appendChild(p); }
+}
+function fillThemes() {
+  const box = $('theme-list'); box.textContent = '';
+  Object.keys(THEMES).forEach(k => { const t = THEMES[k]; box.appendChild(rowButton(t.title, tree.theme === k ? 'In use' : '', () => { if (!canShape()) { deny(); return; } change(() => { tree.theme = k; }); fillThemes(); }, 'linear-gradient(90deg,' + t.bg + ' 0 50%,' + t.metal[1] + ' 50% 100%)')); });
+}
+
+/* ---------- map ---------- */
+const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function locate(text) {
+  const parts = text.split(','), city = norm(parts[0]), hint = norm(parts.slice(1).join(' '));
+  if (city.length < 2) return null;
+  let best = null, bestScore = 0, names = null;
+  try { names = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
+  for (let i = 0; i < geo.cities.length; i++) {
+    const n = geo.norm[i], c = geo.cities[i];
+    let s = n === city ? 4 : Math.min(n.length, city.length) >= 4 && (n.startsWith(city) || city.startsWith(n)) ? 1 : 0;
+    if (!s) continue;
+    if (hint) {
+      const cc = c[1].toLowerCase(), ad = String(c[2]).toLowerCase(); let cn = '';
+      try { cn = names ? norm(names.of(c[1])) : ''; } catch (e) {}
+      if (hint === cc || hint === ad || hint === cn || (cc === 'us' && /^(usa|us|united states|america)$/.test(hint)) || (cn && hint.endsWith(cn))) s += 2;
+    }
+    const score = s * 1e6 + c[5];
+    if (score > bestScore) { bestScore = score; best = c; }
+  }
+  return best ? { lat: best[3], lon: best[4] } : null;
+}
+function drawMap() {
+  const P = tree.people, by = {};
+  Object.keys(P).forEach(id => { const t = P[id].city.trim(); if (!t) return; const k = norm(t); (by[k] = by[k] || { label: t, who: [] }).who.push(label(P[id])); });
+  const spots = Object.keys(by).map(k => Object.assign(by[k], { at: locate(by[k].label) })), found = spots.filter(s => s.at), lost = spots.filter(s => !s.at);
+  $('map-note').textContent = spots.length ? found.length + (found.length === 1 ? ' place' : ' places') + ' on the map. To add more, open a person and fill in “Lives in”.' : 'Nobody has a city yet. Open a person and fill in “Lives in” to place them here.';
+  const mc = $('map-cv'), cw = mc.clientWidth || 600, ch = Math.round(cw * .56), r = window.devicePixelRatio || 1, c = mc.getContext('2d');
+  mc.style.height = ch + 'px'; mc.width = Math.round(cw * r); mc.height = Math.round(ch * r); c.setTransform(r, 0, 0, r, 0, 0);
+  let lo0 = -168, lo1 = 178, la0 = -56, la1 = 78;
+  if (found.length) {
+    const lons = found.map(s => s.at.lon), lats = found.map(s => s.at.lat), sl = Math.max(46, (Math.max(...lons) - Math.min(...lons)) * 1.5), st = Math.max(26, (Math.max(...lats) - Math.min(...lats)) * 1.7);
+    const ml = (Math.max(...lons) + Math.min(...lons)) / 2, mt = (Math.max(...lats) + Math.min(...lats)) / 2;
+    lo0 = ml - sl / 2; lo1 = ml + sl / 2; la0 = mt - st / 2; la1 = mt + st / 2;
+  }
+  const dpp = Math.max((lo1 - lo0) / cw, (la1 - la0) / ch), cxl = (lo0 + lo1) / 2, half = dpp * ch / 2, cyl = half >= 90 ? 0 : clamp((la0 + la1) / 2, -90 + half, 90 - half);
+  const X = lon => (lon - cxl) / dpp + cw / 2, Y = lat => (cyl - lat) / dpp + ch / 2;
+  c.fillStyle = '#07090f'; c.fillRect(0, 0, cw, ch);
+  c.beginPath();
+  geo.world.forEach(ring => { for (let i = 0; i < ring.length; i += 2) { if (i) c.lineTo(X(ring[i]), Y(ring[i + 1])); else c.moveTo(X(ring[i]), Y(ring[i + 1])); } c.closePath(); });
+  c.fillStyle = 'rgba(217,178,95,.14)'; c.fill(); c.strokeStyle = 'rgba(217,178,95,.5)'; c.lineWidth = .7; c.stroke();
+  const list = $('map-list'); list.textContent = '';
+  found.forEach((s, i) => {
+    const x = X(s.at.lon), y = Y(s.at.lat);
+    c.save(); c.shadowColor = 'rgba(245,196,96,.9)'; c.shadowBlur = 14; c.fillStyle = '#e9c877'; c.beginPath(); c.arc(x, y, 11, 0, 6.2832); c.fill(); c.restore();
+    c.fillStyle = '#1b1304'; c.font = '500 12px ' + getComputedStyle(document.body).fontFamily; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), x, y + .5);
+    const li = document.createElement('li'); li.textContent = s.label + ': ' + s.who.join(', '); list.appendChild(li);
+  });
+  $('map-lost').textContent = lost.length ? 'Not found on the map: ' + lost.map(s => s.label).join('; ') + '. Try the nearest large city, or add the country after a comma.' : '';
+}
+function openMap() {
+  $('mapd').showModal(); $('map-list').textContent = ''; $('map-lost').textContent = '';
+  if (geo) { drawMap(); return; }
+  $('map-note').textContent = 'Loading the map…';
+  Promise.all(['world.json', 'cities.json'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error('load'); return r.json(); })))
+    .then(v => { geo = { world: v[0], cities: v[1], norm: v[1].map(c => norm(c[0])) }; if ($('mapd').open) drawMap(); },
+      () => { $('map-note').textContent = 'The map could not be loaded. Close this and try again.'; });
+}
+
+/* ---------- pictures and backups ---------- */
+const fileName = () => (tree.title || 'Family Tree').replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'Family Tree';
+function download(blob, name) {
+  const a = document.createElement('a'), url = URL.createObjectURL(blob);
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function savePicture(print) {
+  if (!L) return;
+  const k = Math.min(print ? 4.5 : 2, Math.sqrt((print ? 16.5e6 : 12e6) / (L.W * L.H))), c = document.createElement('canvas');
+  c.width = Math.round(L.W * k); c.height = Math.round(L.H * k);
+  const x = c.getContext('2d'); x.setTransform(c.width / L.W, 0, 0, c.height / L.H, 0, 0); scene(x);
+  status('Making the picture…', false, true);
+  c.toBlob(blob => {
+    if (!blob) { status('The picture could not be made. Try again.', true); return; }
+    if (shotUrl) URL.revokeObjectURL(shotUrl);
+    shotUrl = URL.createObjectURL(blob);
+    $('shot-img').src = shotUrl; $('shot-dl').href = shotUrl; $('shot-dl').download = fileName() + (print ? ' for print.jpg' : '.png');
+    status(print ? 'Print picture ready, ' + c.width + ' by ' + c.height + ' pixels' : hint()); $('shot').showModal();
+  }, print ? 'image/jpeg' : 'image/png', .95);
+}
+async function makeBackup() {
+  if (!isAdmin()) { deny(); return; }
+  status('Preparing the backup…', false, true);
+  const out = { kind: 'family-tree-backup', v: 2, savedAt: new Date().toISOString(), tree: JSON.parse(JSON.stringify(tree)), photos: {}, albums: {} };
+  for (const id of Object.keys(tree.people)) {
+    try {
+      const at = tree.people[id].photoAt;
+      if (at) { const d = photos[id] || await be.getPhoto(id, at); if (d && okPhoto(d.data)) out.photos[id] = d.data; }
+      const items = (await be.list(albumPath(id))).map(x => x.data).filter(okPhoto);
+      if (items.length) out.albums[id] = items;
+    } catch (e) {}
+  }
+  download(new Blob([JSON.stringify(out)], { type: 'application/json' }), fileName() + ' backup.json');
+  status('Backup saved');
+}
+async function restoreBackup(b) {
+  if (!isAdmin()) { deny(); return; }
+  const next = sanitize(b.tree); if (!next) return;
+  const ph = b.photos && typeof b.photos === 'object' ? b.photos : {}, al = b.albums && typeof b.albums === 'object' ? b.albums : {}, now = Date.now();
+  Object.keys(next.people).forEach(id => {
+    const p = next.people[id];
+    p.photoAt = okPhoto(ph[id]) ? now : 0;
+    if (!p.owner || !members[p.owner]) { p.owner = null; p.selfLock = false; }
+  });
+  pushUndo(); tree = next; photos = {}; armed = false; ui();
+  status('Restoring…', false, true);
+  try {
+    await save();
+    for (const id of Object.keys(next.people)) {
+      if (okPhoto(ph[id])) {
+        setPhoto(id, ph[id], now, true);
+        await be.commit([{ op: 'set', path: 'photos/' + id, data: { data: ph[id], at: now } }]);
+        if (photos[id]) photos[id].pending = false;
+      }
+      const extra = Array.isArray(al[id]) ? al[id].filter(okPhoto).slice(0, 24) : [];
+      if (!extra.length) continue;
+      const have = new Set((await be.list(albumPath(id))).map(x => x.data));
+      for (const data of extra) if (!have.has(data)) await be.add(albumPath(id), { data, at: Date.now() });
+    }
+    status('Backup restored');
+  } catch (e) { status('The restore stopped part way. Check your connection and restore the file again.', true, true); }
+}
+
+/* ---------- the panel ---------- */
+const GROUPS = { '#title': 'g-title', '#add': 'g-add', '#more': 'g-more', '#find': 'g-find', '#bdays': 'g-bdays', '#time': 'g-time', '#theme': 'g-theme', '#backup': 'g-backup', '#acct': 'g-acct', '#admin': 'g-admin' };
+const TITLES = { '#title': 'The title', '#add': 'Add an uncle or aunt', '#more': 'More', '#find': 'Find a person', '#bdays': 'Upcoming birthdays', '#time': 'Family timeline', '#theme': 'Colors', '#backup': 'Backup and restore', '#acct': 'Your account', '#admin': 'Family settings' };
+const BACK = { '#find': '#more', '#bdays': '#more', '#time': '#more', '#theme': '#more', '#backup': '#more', '#admin': '#acct' };
+function fillPerson() {
+  const id = selected, p = tree.people[id], ok = canEdit(id), shape = canShape(), mine = !!me && p.owner === me.uid, admin = isAdmin();
+  $('p-title').textContent = ok ? 'Edit person' : label(p);
+  TEXT.forEach(k => { const el = $(k[0]); if (document.activeElement !== el) el.value = p[k[1]]; el.disabled = !ok; });
+  bornIn.set(p.born); bornIn.off(!ok);
+  const ck = coupleKey(id); $('wed-row').hidden = !ck; if (ck) { wedIn.set(tree.people[ck].wed); wedIn.off(!canEdit(ck)); }
+  $('f-main').checked = p.featured; $('f-main').disabled = !shape; $('f-zoom').disabled = !ok; $('album-add').hidden = !ok;
+
+  const note = p.adminLock ? 'Locked by the admin. Only the admin can change this profile.'
+    : p.selfLock ? (mine ? 'You locked your profile. Only you and the admin can change it.' : 'Locked by ' + nameOf(p.owner) + '. Only they and the admin can change it.')
+    : p.owner ? (mine ? 'This is your profile.' : 'This is the profile of ' + nameOf(p.owner) + '.')
+    : !isIn() ? 'You are looking only. Sign in and join the family to change things.'
+    : tree.locked && !admin ? 'The admin has locked the tree. You can change only your own profile.' : '';
+  $('lock-note').textContent = note; $('lock-note').hidden = !note;
+  $('claim').hidden = !(isIn() && !p.owner && !myProfile() && ok);
+  $('release').hidden = !mine || p.adminLock;
+  $('selflock-row').hidden = !((mine && !p.adminLock) || (admin && p.owner && !mine));
+  $('selflock-text').textContent = mine ? 'Lock my profile so nobody else can change it' : 'Locked by its owner';
+  $('f-selflock').checked = p.selfLock;
+  $('adminlock-row').hidden = !admin; $('f-adminlock').checked = p.adminLock;
+  $('owner-row').hidden = !admin;
+  if (admin) {
+    const sel = $('f-owner'); sel.textContent = '';
+    [['', 'Nobody yet']].concat(Object.keys(members).map(u => [u, members[u].name || members[u].email || 'A relative'])).forEach(o => { const e = document.createElement('option'); e.value = o[0]; e.textContent = o[1]; sel.appendChild(e); });
+    sel.value = p.owner && members[p.owner] ? p.owner : '';
+  }
+  $('lock-box').hidden = !note && $('claim').hidden && $('release').hidden && $('selflock-row').hidden && !admin;
+
+  const kind = kindOf(id), upish = kind === 'up' || kind === 'upPartner';
+  const list = kind === 'kid' ? tree.people[parentOf(id)].kids : kind === 'sib' ? tree.people[sibOwner(id)].sibs : [], i = list.indexOf(id);
+  $('shape-box').hidden = !shape;
+  $('add-spouse').hidden = p.isPartner || !!p.partner;
+  $('add-child').hidden = $('add-sibling').hidden = upish;
+  $('add-parents').hidden = !((kind === 'root' || kind === 'rootPartner') && !p.up);
+  $('move-left').hidden = $('move-right').hidden = list.length < 2;
+  $('move-left').disabled = i <= 0; $('move-right').disabled = i < 0 || i >= list.length - 1;
+  $('remove').disabled = kind === 'root'; $('remove').hidden = kind !== 'root' && !canRemove(id); $('remove-note').hidden = kind !== 'root'; $('confirm').hidden = true;
+  updateCrop();
+}
+function fillAcct() {
+  const mine = myProfile();
+  $('a-role').textContent = isAdmin() ? 'You are the admin of this family tree.' : role === 'member' ? 'You are a member of this family tree.' : 'You are looking only. Enter the family code to add or change things.';
+  if (document.activeElement !== $('a-name')) $('a-name').value = myName();
+  $('a-name').disabled = !isIn();
+  $('a-profile').textContent = mine ? 'Your profile on the tree: ' + label(tree.people[mine]) + '.' : isIn() ? 'You have not picked your profile yet. Tap your own frame on the tree, then choose “This is me”.' : '';
+  $('a-profile').hidden = !$('a-profile').textContent;
+  $('a-show').hidden = !mine; $('a-admin').hidden = !isAdmin(); $('a-join').hidden = isIn();
+}
+function fillAdmin() {
+  if (!isAdmin()) { closePanel(); return; }
+  if (document.activeElement !== $('ad-code')) $('ad-code').value = secret ? secret.code : '';
+  $('ad-public').checked = !!site.publicView; $('ad-lock').checked = !!tree.locked;
+  const box = $('ad-members'); box.textContent = '';
+  Object.keys(members).sort((a, b) => (members[a].name || '').localeCompare(members[b].name || '')).forEach(uid => {
+    const m = members[uid], row = document.createElement('div'), d = document.createElement('div'), s = document.createElement('small'), own = findKey(p => p.owner === uid);
+    row.className = 'member'; d.textContent = m.name || 'A relative';
+    s.textContent = (m.email || '') + (own ? (m.email ? ', ' : '') + 'profile: ' + label(tree.people[own]) : (m.email ? ', ' : '') + 'no profile picked');
+    d.appendChild(s); row.appendChild(d);
+    if (uid === site.adminUid) { const t = document.createElement('small'); t.textContent = 'Admin'; row.appendChild(t); }
+    else {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn danger'; b.textContent = 'Remove';
+      b.onclick = () => { if (b.dataset.sure) removeMember(uid); else { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Remove'; } }, 4000); } };
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  });
+}
+function fillPanel() {
+  if (!selected) return;
+  if (!tree && selected !== '#acct') { closePanel(); return; }
+  const show = GROUPS[selected] || 'g-person';
+  ['g-person'].concat(Object.keys(GROUPS).map(k => GROUPS[k])).forEach(g => { $(g).hidden = g !== show; });
+  $('p-title').textContent = TITLES[selected] || 'Edit person'; $('p-back').hidden = !BACK[selected];
+  if (selected === '#title') { if (document.activeElement !== $('f-title')) $('f-title').value = tree.title; $('f-title').disabled = !canShape(); return; }
+  if (selected === '#add') {
+    const a = tree.people[tree.rootId], b = a.partner && tree.people[a.partner];
+    $('side-a').textContent = 'On the side of ' + label(a);
+    $('side-b').hidden = !b; if (b) $('side-b').textContent = 'On the side of ' + label(b);
+    return;
+  }
+  if (selected === '#more') { $('f-details').checked = tree.details; $('f-details').disabled = !canShape(); $('m-backup').hidden = !isAdmin(); return; }
+  if (selected === '#find') { fillFind(); return; }
+  if (selected === '#bdays') { fillBdays(); return; }
+  if (selected === '#time') { fillTime(); $('time-add').hidden = !canShape(); return; }
+  if (selected === '#theme') { fillThemes(); return; }
+  if (selected === '#backup') { if (!isAdmin()) { closePanel(); return; } $('bk-confirm').hidden = !pendingBackup; return; }
+  if (selected === '#acct') { if (!me) { closePanel(); return; } fillAcct(); return; }
+  if (selected === '#admin') { fillAdmin(); return; }
+  if (!tree.people[selected]) { closePanel(); return; }
+  fillPerson();
+}
+function openPanel(id, typeName) {
+  const fresh = selected !== id;
+  /* some browsers keep the old field focused after a tap elsewhere; let go of it so the fields refill for the new choice */
+  if (fresh && panel.contains(document.activeElement) && document.activeElement !== panel) document.activeElement.blur();
+  selected = id; armed = false; panel.hidden = false; fillPanel(); renderSoon();
+  if (!selected) return;
+  if (isPerson(id) && (fresh || album.id !== id)) loadAlbum(id);
+  if (fresh) panel.scrollTop = 0;
+  if (!typeName) panel.focus({ preventScroll: true });
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (selected !== id) return;
+    if (isPerson(id)) updateCrop();
+    if (id[0] !== '#' || id === '#title') reveal(id);
+    if (typeName) { const f = $(id === '#title' ? 'f-title' : id === '#find' ? 'f-find' : 'f-name'); f.focus(); f.select(); }
+  }));
+}
+function closePanel() { selected = null; panel.hidden = true; renderSoon(); }
+function addPerson(kind, target) {
+  const sel = target || selected, p = tree.people[sel]; if (!p) return;
+  if (!canShape()) { deny(); return; }
+  const id = newId(), k = kindOf(sel), top = k === 'root' || k === 'rootPartner';
+  change(() => {
+    const P = tree.people;
+    if (kind === 'spouse') { P[id] = blank('Spouse'); p.partner = id; }
+    else if (kind === 'child') { const owner = p.isPartner ? primaryOf(sel) : sel; P[id] = blank(childRole(owner)); P[owner].kids.push(id); }
+    else if (kind === 'parents') { const gm = newId(); P[gm] = blank('Grandmother'); P[id] = blank('Grandfather', { partner: gm }); p.up = id; }
+    else if (k === 'kid') { P[id] = blank('Brother or sister'); const a = P[parentOf(sel)].kids; a.splice(a.indexOf(sel) + 1, 0, id); }
+    else if (k === 'sib') { const o = sibOwner(sel), ko = kindOf(o); P[id] = blank(ko === 'root' || ko === 'rootPartner' ? 'Uncle or aunt' : 'Brother or sister'); const a = P[o].sibs; a.splice(a.indexOf(sel) + 1, 0, id); }
+    else { P[id] = blank(top ? 'Uncle or aunt' : 'Brother or sister'); p.sibs.push(id); }
+  });
+  openPanel(id, true);
+}
+function removePerson(id) {
+  if (!isPerson(id)) return;
+  const k = kindOf(id); if (k === 'root') return;
+  const next = JSON.parse(JSON.stringify(tree)), P = next.people;
+  if (P[id].isPartner) { const o = primaryOf(id); if (o) P[o].partner = null; }
+  else if (k === 'up') P[downOf(id)].up = null;
+  else if (k === 'sib') { const o = sibOwner(id); P[o].sibs = P[o].sibs.filter(s => s !== id); }
+  else { const o = parentOf(id); if (o) P[o].kids = P[o].kids.filter(s => s !== id); }
+  delete P[id];
+  const after = sanitize(next); if (!after) return;
+  const stuck = Object.keys(tree.people).filter(x => !after.people[x]).find(x => !canRemove(x));
+  if (stuck) { status(label(tree.people[stuck]) + ' is locked or belongs to someone, so this cannot be removed.', true); $('confirm').hidden = true; $('remove').hidden = false; return; }
+  pushUndo(); tree = after; touch();
+  closePanel(); status('Removed. Use Undo to bring them back.');
+}
+
+/* ---------- signing in, joining, and the admin's settings ---------- */
+function gateError(msg) { const el = $('gate-err'); el.textContent = msg || ''; el.hidden = !msg; }
+function authMessage(e) {
+  const c = (e && e.code) || '';
+  if (/popup-closed|cancelled-popup/.test(c)) return '';
+  if (/popup-blocked|operation-not-supported|web-storage/.test(c)) return 'This browser blocked the Google window. Use email and a password instead.';
+  if (/wrong-password|invalid-credential|user-not-found|invalid-login/.test(c)) return 'That email and password do not match an account.';
+  if (/email-already-in-use/.test(c)) return 'That email already has an account. Sign in instead.';
+  if (/weak-password/.test(c)) return 'Choose a password of at least 6 characters.';
+  if (/invalid-email|missing-email/.test(c)) return 'Enter a full email address.';
+  if (/too-many-requests/.test(c)) return 'Too many tries. Wait a few minutes, then try again.';
+  if (/network/.test(c)) return 'No connection. Check the internet and try again.';
+  if (/unauthorized-domain|operation-not-allowed|configuration/.test(c)) return 'Sign-in is not switched on for this site yet. Tell the admin.';
+  return 'That did not work. Try again.';
+}
+const IN_APP = /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|Snapchat|TikTok|; wv\)/i.test(navigator.userAgent);
+function drawGate() {
+  /* an admin whose first setup stopped halfway has a site but no tree yet: offer to start it again */
+  const noTree = role === 'admin' && rMeta === null && rPeople !== undefined && !settingUp && !saving;
+  const show = role === 'loading' || role === 'out' || role === 'setup' || role === 'join' || noTree || (role === 'viewer' && wantGate);
+  $('gate').hidden = !show; if (!show) return;
+  const step = role === 'loading' ? 'wait' : !me ? 'auth' : role === 'setup' || noTree ? 'setup' : 'join';
+  $('gate-auth').hidden = step !== 'auth'; $('gate-join').hidden = step !== 'join'; $('gate-setup').hidden = step !== 'setup';
+  $('gate-out').hidden = !me || step === 'wait'; $('gate-close').hidden = role !== 'viewer';
+  $('gate-title').textContent = (tree && tree.title) || 'Family Tree';
+  $('gate-text').textContent = step === 'wait' ? 'Opening the family tree…'
+    : step === 'auth' ? (site === null ? 'This family tree is new. Sign in to set it up.' : 'Sign in to see the family tree and add to it.') + (be.demo ? ' This copy is a demo that stays on this device.' : '')
+      + (IN_APP && !be.demo ? ' If the Google button does not open here, open this page in Safari or Chrome, or use email and a password.' : '')
+    : noTree ? 'The tree has not been started yet. Start it now.'
+    : step === 'setup' ? 'You are the first one here. The first person becomes the admin, who manages the family and can lock things.'
+    : 'Enter the family code to join. The admin of this tree can give it to you.';
+  if (step === 'auth') {
+    $('g-name-row').hidden = !newAccount; $('g-submit').textContent = newAccount ? 'Create account' : 'Sign in';
+    $('g-toggle').textContent = newAccount ? 'I already have an account' : 'Create a new account'; $('g-forgot').hidden = newAccount;
+  }
+  if (step === 'join' && document.activeElement !== $('g-yourname') && !$('g-yourname').value) $('g-yourname').value = myName();
+}
+function ui() {
+  drawGate();
+  $('acct').textContent = !me ? 'Sign in' : isAdmin() ? 'Admin' : 'Account';
+  if (selected) fillPanel();
+  renderSoon();
+}
+const randomCode = () => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 8; i++) s += a[Math.floor(Math.random() * a.length)] + (i === 3 ? '-' : ''); return s; };
+async function setup() {
+  if (settingUp) return;
+  gateError(''); settingUp = true;
+  try {
+    if (!(site && site.adminUid === me.uid)) await be.commit([{ op: 'set', path: 'config/site', data: { adminUid: me.uid, publicView: false, createdAt: Date.now() } }]);
+    const first = snap(starter()), ops = [
+      { op: 'set', path: 'config/secret', data: { code: randomCode() } },
+      { op: 'set', path: 'members/' + me.uid, data: { name: str($('g-yourname').value, 50).trim() || myName(), email: me.email, code: '', joinedAt: Date.now() } },
+      { op: 'set', path: 'meta/tree', data: JSON.parse(first.meta) }];
+    Object.keys(first.people).forEach(id => ops.push({ op: 'set', path: 'people/' + id, data: JSON.parse(first.people[id]) }));
+    await be.commit(ops);
+  } catch (e) { gateError(e && e.code === 'permission-denied' && !(site && site.adminUid === me.uid) ? 'Someone else already set this tree up. Reload the page.' : 'Setting up did not work. Check your connection and try again.'); }
+  settingUp = false; drawGate();
+}
+function join() {
+  const name = str($('g-yourname').value, 50).trim(), code = str($('g-code').value, 40).trim();
+  if (!name) { gateError('Type your name first.'); return; }
+  if (code.length < 4) { gateError('Type the family code.'); return; }
+  gateError('');
+  be.commit([{ op: 'set', path: 'members/' + me.uid, data: { name, email: me.email, code, joinedAt: Date.now() } }])
+    .then(() => { $('g-code').value = ''; wantGate = false; status('Welcome. Tap your own frame and choose “This is me”.', false, true); },
+      e => gateError(e && e.code === 'permission-denied' ? 'That code is not right. Check it with the admin.' : 'Joining did not work. Check your connection and try again.'));
+}
+function removeMember(uid) {
+  if (!isAdmin()) return;
+  change(() => { Object.keys(tree.people).forEach(k => { const p = tree.people[k]; if (p.owner === uid) { p.owner = null; p.selfLock = false; } }); });
+  saveNow([{ op: 'del', path: 'members/' + uid }]);
+}
+
+/* ---------- wiring ---------- */
+hits.addEventListener('click', e => { const b = e.target.closest('.hit'); if (!b) return; if (b.dataset.id === '#title' && !canShape()) return; openPanel(b.dataset.id); });
+$('p-close').onclick = $('p-done').onclick = closePanel;
+$('p-back').onclick = () => openPanel(BACK[selected] || '#more');
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden && !document.querySelector('dialog[open]')) closePanel(); });
+panel.addEventListener('focusin', e => { if (e.target.matches('#g-person input,#g-person select,#g-person textarea,#f-title')) armed = true; });
+TEXT.forEach(k => $(k[0]).addEventListener('input', () => { if (isPerson(selected) && canEdit(selected)) typed(() => { tree.people[selected][k[1]] = str($(k[0]).value, k[2]); }); }));
+bornIn.on(() => { if (isPerson(selected) && canEdit(selected)) typed(() => { tree.people[selected].born = bornIn.get(); }); });
+wedIn.on(() => { if (!isPerson(selected)) return; const ck = coupleKey(selected); if (ck && canEdit(ck)) typed(() => { tree.people[ck].wed = wedIn.get(); }); });
+$('f-title').addEventListener('input', () => { if (canShape()) typed(() => { tree.title = str($('f-title').value, 48); }); });
+$('f-main').addEventListener('change', () => { const id = selected, on = $('f-main').checked; if (!isPerson(id) || !canShape()) return; change(() => { Object.keys(tree.people).forEach(k => { tree.people[k].featured = false; }); tree.people[id].featured = on; }); fillPanel(); });
+$('f-details').addEventListener('change', () => { if (canShape()) change(() => { tree.details = $('f-details').checked; }); });
+$('claim').onclick = () => { const id = selected; if (!isPerson(id) || !canEdit(id) || myProfile()) return; change(() => { tree.people[id].owner = me.uid; }); fillPanel(); status('This is now your profile. You can lock it so only you can change it.', false, true); };
+$('release').onclick = () => { const id = selected; if (!isPerson(id) || tree.people[id].owner !== me.uid) return; change(() => { tree.people[id].owner = null; tree.people[id].selfLock = false; }); fillPanel(); };
+$('f-selflock').addEventListener('change', () => { const id = selected, on = $('f-selflock').checked; if (!isPerson(id)) return; const p = tree.people[id]; if (!(isAdmin() || (p.owner === me.uid && !p.adminLock))) { fillPanel(); return; } change(() => { tree.people[id].selfLock = on; }); fillPanel(); });
+$('f-adminlock').addEventListener('change', () => { const id = selected, on = $('f-adminlock').checked; if (!isPerson(id) || !isAdmin()) return; change(() => { tree.people[id].adminLock = on; }); fillPanel(); });
+$('f-owner').addEventListener('change', () => { const id = selected, v = $('f-owner').value || null; if (!isPerson(id) || !isAdmin()) return; change(() => { Object.keys(tree.people).forEach(k => { const q = tree.people[k]; if (v && q.owner === v) { q.owner = null; q.selfLock = false; } }); const p = tree.people[id]; p.owner = v; if (!v) p.selfLock = false; }); fillPanel(); });
+$('add-spouse').onclick = () => addPerson('spouse');
+$('add-child').onclick = () => addPerson('child');
+$('add-sibling').onclick = () => addPerson('sibling');
+$('add-parents').onclick = () => addPerson('parents');
+$('add-rel').onclick = () => openPanel('#add');
+$('more').onclick = () => openPanel('#more');
+$('side-a').onclick = () => addPerson('sibling', tree.rootId);
+$('side-b').onclick = () => addPerson('sibling', tree.people[tree.rootId].partner);
+$('m-find').onclick = () => { $('f-find').value = ''; openPanel('#find', true); };
+$('m-bdays').onclick = () => openPanel('#bdays');
+$('m-time').onclick = () => openPanel('#time');
+$('m-theme').onclick = () => openPanel('#theme');
+$('m-backup').onclick = () => { pendingBackup = null; openPanel('#backup'); };
+$('m-map').onclick = openMap;
+$('m-print').onclick = () => savePicture(true);
+$('f-find').addEventListener('input', fillFind);
+$('m-add').onclick = () => {
+  if (!canShape()) { deny(); return; }
+  const date = momentIn.get(), text = str($('m-text').value, 140).trim();
+  if (!date || !text) { status('Give the moment a month or year, and a few words.', true); return; }
+  change(() => { tree.moments.push({ id: newId(), date, text }); });
+  $('m-text').value = ''; fillTime(); status('Moment added');
+};
+const shift = d => {
+  if (!canShape()) { deny(); return; }
+  const k = kindOf(selected), o = k === 'kid' ? parentOf(selected) : k === 'sib' ? sibOwner(selected) : null; if (!o) return;
+  change(() => { const a = tree.people[o][k === 'kid' ? 'kids' : 'sibs'], i = a.indexOf(selected), j = i + d; if (j < 0 || j >= a.length) return; a.splice(i, 1); a.splice(j, 0, selected); });
+  fillPanel(); requestAnimationFrame(() => requestAnimationFrame(() => reveal(selected)));
+};
+$('move-left').onclick = () => shift(-1);
+$('move-right').onclick = () => shift(1);
+$('remove').onclick = () => {
+  const p = tree.people[selected]; if (!p) return;
+  const more = p.partner || p.kids.length || p.sibs.length || p.up;
+  $('confirm-text').textContent = 'Remove ' + label(p) + ' from the tree?' + (more ? ' Everyone attached only through them will be removed too.' : '');
+  $('confirm').hidden = false; $('remove').hidden = true; $('confirm-no').focus();
+};
+$('confirm-no').onclick = () => { $('confirm').hidden = true; $('remove').hidden = false; };
+$('confirm-yes').onclick = () => removePerson(selected);
+$('f-file').addEventListener('change', e => { takeFile(e.target.files && e.target.files[0]); e.target.value = ''; });
+$('f-album').addEventListener('change', e => { addAlbum(e.target.files); e.target.value = ''; });
+$('photo-remove').onclick = () => dropPhoto(selected);
+$('f-zoom').addEventListener('input', () => { if (!hasPhoto() || !canEdit(selected)) return; tree.people[selected].z = clamp(+$('f-zoom').value || 1, 1, 3); updateCrop(); touch(); });
+const crop = $('crop');
+crop.addEventListener('pointerdown', e => { if (!hasPhoto() || !canEdit(selected)) return; const p = tree.people[selected]; drag = { x: e.clientX, y: e.clientY, fx: p.fx, fy: p.fy }; crop.setPointerCapture(e.pointerId); });
+crop.addEventListener('pointermove', e => {
+  if (!drag || !hasPhoto()) return; const p = tree.people[selected], d = cropBox();
+  if (d.dw - d.fw > 1) p.fx = clamp(drag.fx - (e.clientX - drag.x) / (d.dw - d.fw), 0, 1);
+  if (d.dh - d.fh > 1) p.fy = clamp(drag.fy - (e.clientY - drag.y) / (d.dh - d.fh), 0, 1);
+  updateCrop(); renderSoon();
+});
+const endDrag = () => { if (drag) { drag = null; touch(); } };
+crop.addEventListener('pointerup', endDrag); crop.addEventListener('pointercancel', endDrag);
+$('v-close').onclick = () => $('viewer').close();
+$('v-use').onclick = () => { const it = album.items[viewing]; if (it && isPerson(album.id)) setMain(album.id, it.data); $('viewer').close(); };
+$('v-del').onclick = () => { dropAlbum(viewing); $('viewer').close(); };
+$('map-close').onclick = () => $('mapd').close();
+$('shot-close').onclick = () => $('shot').close();
+$('undo').onclick = () => {
+  if (!undo.length || !tree) return;
+  const prev = sanitize(JSON.parse(undo.pop())); $('undo').disabled = !undo.length; armed = false;
+  if (!prev) return;
+  /* photos and ownership are not part of undo: keep them as they are now */
+  Object.keys(prev.people).forEach(id => { const now = tree.people[id]; if (now) ['photoAt', 'owner', 'selfLock', 'adminLock'].forEach(k => { prev.people[id][k] = now[k]; }); });
+  tree = prev;
+  if (selected && selected[0] !== '#' && !tree.people[selected]) closePanel(); else fillPanel();
+  touch();
+};
+$('zin').onclick = () => setZoom(1.25); $('zout').onclick = () => setZoom(.8); $('zfit').onclick = () => setZoom(0);
+$('save').onclick = () => savePicture(false);
+$('bk-save').onclick = makeBackup;
+$('bk-file').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+  const fr = new FileReader();
+  fr.onerror = () => status('That file could not be read.', true);
+  fr.onload = () => {
+    let b = null; try { b = JSON.parse(fr.result); } catch (err) {}
+    const t = b && b.kind === 'family-tree-backup' ? sanitize(b.tree) : null;
+    if (!t) { status('That is not a family tree backup file.', true); return; }
+    pendingBackup = b; $('bk-text').textContent = 'This backup holds ' + Object.keys(t.people).length + ' people' + (b.savedAt ? ', saved ' + String(b.savedAt).slice(0, 10) : '') + '. Replace the tree you see now with it?';
+    $('bk-confirm').hidden = false; $('bk-no').focus();
+  };
+  fr.readAsText(f);
+});
+$('bk-no').onclick = () => { pendingBackup = null; $('bk-confirm').hidden = true; };
+$('bk-yes').onclick = () => { const b = pendingBackup; pendingBackup = null; $('bk-confirm').hidden = true; if (b) restoreBackup(b); };
+
+$('acct').onclick = () => { if (!me || !$('gate').hidden) { wantGate = true; gateError(''); drawGate(); } else openPanel('#acct'); };
+$('a-show').onclick = () => { const id = myProfile(); if (id) openPanel(id); };
+$('a-admin').onclick = () => openPanel('#admin');
+$('a-join').onclick = () => { wantGate = true; closePanel(); gateError(''); drawGate(); };
+$('a-out').onclick = () => { closePanel(); be.out(); };
+$('a-name').addEventListener('input', () => {
+  clearTimeout(nameTimer);
+  nameTimer = setTimeout(() => { const name = str($('a-name').value, 50).trim(); if (!name || !isIn() || !myMember) return; be.commit([{ op: 'set', path: 'members/' + me.uid, data: Object.assign({}, myMember, { name }) }]).then(() => status('Name saved'), () => status('Your name did not save. Try again.', true)); }, 700);
+});
+$('ad-code-save').onclick = () => {
+  const code = str($('ad-code').value, 40).trim();
+  if (code.length < 6) { status('Make the family code at least 6 characters.', true); return; }
+  be.commit([{ op: 'set', path: 'config/secret', data: { code } }]).then(() => status('Family code saved'), () => status('The code did not save. Try again.', true));
+};
+$('ad-lock').addEventListener('change', () => { if (isAdmin()) change(() => { tree.locked = $('ad-lock').checked; }); });
+$('ad-public').addEventListener('change', () => { if (!isAdmin()) return; be.commit([{ op: 'set', path: 'config/site', data: Object.assign({}, site, { publicView: $('ad-public').checked }) }]).then(() => status('Saved'), () => status('That did not save. Try again.', true)); });
+$('g-google').onclick = () => { gateError(''); be.google().catch(e => gateError(authMessage(e))); };
+$('g-toggle').onclick = () => { newAccount = !newAccount; gateError(''); drawGate(); };
+$('g-form').addEventListener('submit', e => {
+  e.preventDefault(); gateError('');
+  const email = $('g-email').value.trim(), pass = $('g-pass').value, name = str($('g-name').value, 50).trim();
+  if (!/^\S+@\S+\.\S+$/.test(email)) { gateError('Enter a full email address.'); return; }
+  if (pass.length < 6) { gateError(newAccount ? 'Choose a password of at least 6 characters.' : 'Type your password.'); return; }
+  if (newAccount && !name) { gateError('Type your name.'); return; }
+  if (newAccount) $('g-yourname').value = name;
+  (newAccount ? be.emailUp(name, email, pass) : be.emailIn(email, pass)).then(() => { $('g-pass').value = ''; }, err => gateError(authMessage(err)));
+});
+$('g-forgot').onclick = () => {
+  const email = $('g-email').value.trim();
+  if (!/^\S+@\S+\.\S+$/.test(email)) { gateError('Type your email above first, then tap this again.'); return; }
+  be.reset(email).then(() => gateError('A link to reset your password is on its way to ' + email + '.'), err => gateError(authMessage(err)));
+};
+$('g-join').onclick = join;
+$('g-setup').onclick = setup;
+$('gate-out').onclick = () => { gateError(''); be.out(); };
+$('gate-close').onclick = () => { wantGate = false; drawGate(); };
+new ResizeObserver(() => { const b = viewport.offsetWidth + 'x' + viewport.offsetHeight; if (b !== lastBox) { lastBox = b; renderSoon(); if (selected) requestAnimationFrame(updateCrop); } }).observe(viewport);
+if (document.fonts && document.fonts.load) Promise.all(['700 30px Cinzel', '600 24px "Cormorant Garamond"', 'italic 500 18px "Cormorant Garamond"'].map(f => document.fonts.load(f).catch(() => {}))).then(renderSoon);
+
+/* ---------- start ---------- */
+(function boot() {
+  const cfg = (window.FAMILY_TREE_CONFIG || {}).firebase;
+  if (cfg && cfg.apiKey) {
+    /* a connected site never falls back to the on-device demo: what people add must reach the family */
+    try { be = window.firebase ? FirebaseBackend(cfg) : null; } catch (e) { be = null; }
+    if (!be) {
+      $('gate').hidden = false; $('gate-text').textContent = 'The family tree could not connect. Check your internet connection, then reload this page.';
+      ['gate-auth', 'gate-join', 'gate-setup', 'gate-out', 'gate-close'].forEach(k => { $(k).hidden = true; });
+      return;
+    }
+  } else be = LocalBackend();
+  be.onUser(u => {
+    const changed = (u && u.uid) !== (me && me.uid);
+    me = u;
+    if (changed) { dropSubs(['self', 'meta', 'people', 'members', 'secret']); myMember = undefined; members = {}; secret = null; rMeta = rPeople = undefined; if (!u) wantGate = false; }
+    refresh();
+  });
+  be.watchDoc('config/site', d => { site = d; refresh(); }, () => { site = null; refresh(); });
+})();
+})();

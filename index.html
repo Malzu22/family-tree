@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Family Tree</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Jost:wght@400;500&display=swap">
+<style>
+/* Layout: one gilded portrait poster on black lacquer fills the screen. A quiet tool strip sits above it;
+   the edit panel opens beside the poster on wide screens and under it on a phone. One dark look, by choice. */
+:root{
+  color-scheme:dark;
+  --lacquer:#050406; --panel:#14110c; --panel-2:#1f1a12; --line:#3b3020;
+  --gold:#d9b25f; --gold-hi:#f6e2a6; --gold-lo:#8a6524;
+  --text:#f3ead7; --muted:#b9a988; --danger:#ee8a76;
+  --serif:"Cormorant Garamond","Palatino Linotype",Palatino,Georgia,serif;
+  --ui:"Jost","Avenir Next","Segoe UI",system-ui,sans-serif;
+}
+html,body{height:100%;margin:0}
+[hidden]{display:none!important}
+img{max-width:100%}
+body{background:var(--lacquer);color:var(--text);font-family:var(--ui);font-size:16px;line-height:1.4;display:flex;flex-direction:column;overflow:hidden;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
+
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding-block:10px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  background:var(--panel);border-bottom:1px solid var(--line)}
+.status{margin:0;flex:1 1 200px;min-width:0;color:var(--muted);font-size:.95rem}
+.status.err{color:var(--danger)}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tool,.zoom button{min-height:42px;padding:0 14px;border:1px solid var(--line);background:var(--panel-2);border-radius:6px;cursor:pointer}
+.tool:hover,.zoom button:hover{border-color:var(--gold-lo)}
+.zoom{display:flex}
+.zoom button{min-width:46px;border-radius:0}
+.zoom button+button{margin-left:-1px}
+.zoom button:first-child{border-radius:6px 0 0 6px}
+.zoom button:last-child{border-radius:0 6px 6px 0}
+.tool.gilt,.btn.gilt{background:linear-gradient(#f0d58a,#b98a35);border-color:#f6e2a6;color:#1b1304;font-weight:500}
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:default}
+
+.work{flex:1;min-height:0;display:flex;position:relative}
+.viewport{flex:1;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding-block:16px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.stage{position:relative;margin:0 auto;overflow:hidden;box-shadow:0 0 0 1px #2c2212,0 20px 70px #000}
+.stage canvas{display:block;width:100%;height:100%}
+.hits{position:absolute;left:0;top:0;transform-origin:0 0}
+.hit{position:absolute;padding:0;border:0;background:transparent;border-radius:8px;cursor:pointer}
+.hit:hover{background:rgba(217,178,95,.07);box-shadow:0 0 0 1.5px rgba(217,178,95,.55)}
+.hit.on{box-shadow:0 0 0 2.5px var(--gold-hi),0 0 26px rgba(246,226,166,.4)}
+.addp{position:absolute;width:30px;height:30px;border-radius:50%;pointer-events:none;
+  background:linear-gradient(#f3da93,#c29743);box-shadow:0 2px 8px rgba(0,0,0,.65)}
+.addp::before,.addp::after{content:"";position:absolute;left:50%;top:50%;background:#1b1304;transform:translate(-50%,-50%)}
+.addp::before{width:14px;height:2.5px}
+.addp::after{width:2.5px;height:14px}
+.lockb{position:absolute;width:30px;height:30px;border-radius:50%;pointer-events:none;display:grid;place-items:center;
+  background:#14110c;border:1.5px solid var(--gold);box-shadow:0 2px 8px rgba(0,0,0,.65);color:var(--gold-hi)}
+.youb{position:absolute;pointer-events:none;font:500 14px var(--ui);color:#1b1304;background:linear-gradient(#f3da93,#c29743);
+  padding:3px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.65)}
+
+.notice{max-width:30rem;margin:12vh auto 0;text-align:center}
+.notice h2{font:600 2rem/1.15 var(--serif);margin:0 0 10px;text-wrap:balance}
+.notice p{color:var(--muted);margin:0 0 20px}
+
+.gate{position:absolute;inset:0;z-index:20;display:grid;place-items:center;overflow:auto;background:rgba(5,4,6,.93);padding:16px;box-sizing:border-box}
+.gate-card{width:min(100%,25rem);background:var(--panel);border:1px solid var(--gold-lo);border-radius:10px;padding:26px 22px;
+  display:flex;flex-direction:column;gap:14px;box-sizing:border-box}
+.gate-card h1{font:700 1.6rem/1.2 "Cinzel","Trajan Pro",Georgia,serif;margin:0;color:var(--gold-hi);text-align:center;text-wrap:balance}
+.gate-card > p{margin:0;color:var(--muted);text-align:center}
+.gate-card form,.gate-part{display:flex;flex-direction:column;gap:12px}
+.or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.9rem}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.linkish{border:0;background:none;color:var(--gold);text-decoration:underline;cursor:pointer;padding:8px 0;min-height:40px}
+#gate-err{color:var(--danger)}
+
+.panel{flex:none;width:372px;overflow:auto;background:var(--panel);border-left:1px solid var(--line);
+  padding:18px 20px 26px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box}
+.panel:focus{outline:none}
+.panel-head{display:flex;align-items:center;gap:10px}
+.panel h2{font:600 1.7rem/1.1 var(--serif);margin:0;flex:1;min-width:0}
+.panel h3{font:500 1rem var(--ui);color:var(--muted);margin:6px 0 0}
+.icon-btn{width:44px;height:44px;flex:none;display:grid;place-items:center;border:1px solid var(--line);background:transparent;border-radius:6px;cursor:pointer}
+.group{display:flex;flex-direction:column;gap:16px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label,.field .lab,.range span{font-size:.92rem;color:var(--muted)}
+input[type=text],input[type=email],input[type=password],input[type=number],select,textarea{min-height:46px;padding:10px 12px;background:#0b0906;border:1px solid var(--line);border-radius:6px;color:var(--text);min-width:0;width:100%;box-sizing:border-box}
+textarea{min-height:84px;resize:vertical}
+input:focus,select:focus,textarea:focus{border-color:var(--gold)}
+.date3{display:grid;grid-template-columns:1.5fr 1fr 1.2fr;gap:8px}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.check input{width:20px;height:20px;accent-color:var(--gold);flex:none}
+.btn{min-height:44px;padding:6px 14px;border:1px solid var(--line);background:var(--panel-2);border-radius:6px;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box}
+.btn:hover,.rowb:hover{border-color:var(--gold-lo)}
+.btn.danger{background:transparent;color:var(--danger);border-color:#5d2c24}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lockbox{display:flex;flex-direction:column;gap:10px;border:1px solid var(--line);border-radius:6px;padding:12px}
+.photo-row{display:flex;gap:16px;align-items:flex-start}
+.crop{position:relative;flex:none;width:126px;aspect-ratio:150/172;overflow:hidden;background:#1c1916;
+  border:3px solid var(--gold);touch-action:none;cursor:grab}
+.crop img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+.crop-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:.9rem;padding:8px}
+.photo-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.range{display:flex;flex-direction:column;gap:2px}
+.range input{width:100%;accent-color:var(--gold);min-height:28px}
+.tip{margin:0;font-size:.9rem;color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.confirm{border:1px solid #5d2c24;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.confirm p{margin:0}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.rowb{width:100%;min-height:46px;padding:8px 12px;border:1px solid var(--line);background:var(--panel-2);border-radius:6px;cursor:pointer;
+  display:flex;align-items:center;gap:12px;text-align:left;box-sizing:border-box}
+.rowb .main{flex:1;min-width:0;overflow-wrap:anywhere}
+.rowb small{color:var(--muted);font-size:.88rem;flex:none;text-align:right}
+.member{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.member div{flex:1;min-width:0;overflow-wrap:anywhere}
+.member small{display:block;color:var(--muted);font-size:.88rem}
+.sw{width:44px;height:22px;border-radius:4px;flex:none;border:1px solid var(--line)}
+.ev{display:grid;grid-template-columns:6.6rem minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line)}
+.ev time{color:var(--gold);font-variant-numeric:tabular-nums;font-size:.95rem}
+.ev button{border:0;background:none;color:var(--muted);text-decoration:underline;cursor:pointer;padding:6px 0;min-height:32px}
+.album{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.thumb{aspect-ratio:1;padding:0;border:1px solid var(--line);border-radius:4px;overflow:hidden;background:#0b0906;cursor:pointer}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--gold-lo);border-radius:8px;padding:20px;width:min(92vw,520px);text-align:center;box-sizing:border-box;max-height:92%}
+dialog.wide{width:min(94vw,880px);text-align:left}
+dialog::backdrop{background:rgba(0,0,0,.78)}
+dialog h2{font:600 1.6rem var(--serif);margin:0 0 6px}
+dialog p{color:var(--muted);margin:0 0 14px}
+dialog img{max-height:56vh;margin:0 auto 16px;display:block}
+#map-cv{display:block;width:100%;border:1px solid var(--line);border-radius:6px;background:#07090f}
+#map-list{margin:14px 0;padding-left:1.4rem;display:flex;flex-direction:column;gap:6px}
+#map-list li::marker{color:var(--gold);font-weight:500}
+.dlg-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+
+@media (max-width:760px){
+  .work{flex-direction:column}
+  .panel{width:auto;max-height:58%;border-left:0;border-top:1px solid var(--gold-lo);
+    padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .tool,.zoom button{padding:0 11px}
+  .zoom button{min-width:42px}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <p class="status" id="status" aria-live="polite">Opening the family tree…</p>
+  <div class="tools">
+    <button class="tool" id="undo" type="button" disabled>Undo</button>
+    <div class="zoom">
+      <button id="zout" type="button" aria-label="Zoom out">−</button>
+      <button id="zfit" type="button">Fit</button>
+      <button id="zin" type="button" aria-label="Zoom in">+</button>
+    </div>
+    <button class="tool" id="add-rel" type="button" disabled>Add uncle or aunt</button>
+    <button class="tool" id="more" type="button" disabled>More</button>
+    <button class="tool gilt" id="save" type="button" disabled>Save picture</button>
+    <button class="tool" id="acct" type="button">Sign in</button>
+  </div>
+</header>
+
+<main class="work">
+  <div class="viewport" id="viewport">
+    <div class="stage" id="stage" hidden><canvas id="cv"></canvas><div class="hits" id="hits"></div></div>
+  </div>
+
+  <aside class="panel" id="panel" hidden tabindex="-1" aria-labelledby="p-title">
+    <div class="panel-head">
+      <button class="icon-btn" id="p-back" type="button" aria-label="Back" hidden>
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 3L5 9l6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <h2 id="p-title">Edit person</h2>
+      <button class="icon-btn" id="p-close" type="button" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <div class="group" id="g-person">
+      <div class="lockbox" id="lock-box">
+        <p class="tip" id="lock-note"></p>
+        <button class="btn gilt" id="claim" type="button">This is me</button>
+        <button class="btn" id="release" type="button">This is not me</button>
+        <label class="check" id="selflock-row"><input type="checkbox" id="f-selflock"> <span id="selflock-text">Lock my profile so nobody else can change it</span></label>
+        <label class="check" id="adminlock-row"><input type="checkbox" id="f-adminlock"> Admin lock: only the admin can change this profile</label>
+        <div class="field" id="owner-row"><label for="f-owner">This profile belongs to</label><select id="f-owner"></select></div>
+      </div>
+      <div class="photo-row">
+        <div class="crop" id="crop"><img id="crop-img" alt="" hidden><div class="crop-empty" id="crop-empty">No photo yet</div></div>
+        <div class="photo-side" id="photo-side">
+          <label class="btn gilt" for="f-file" id="upload-text">Upload photo</label>
+          <input class="sr" type="file" id="f-file" accept="image/*">
+          <button class="btn" id="photo-remove" type="button" hidden>Remove photo</button>
+          <label class="range" id="zoom-row" hidden><span>Zoom</span><input type="range" id="f-zoom" min="1" max="3" step="0.01" value="1"></label>
+        </div>
+      </div>
+      <p class="tip" id="crop-tip" hidden>Drag the photo to center the face.</p>
+      <div class="field"><label for="f-name">Name</label><input type="text" id="f-name" maxlength="60" autocomplete="off"></div>
+      <div class="field"><label for="f-ar">Name in Arabic</label><input type="text" id="f-ar" maxlength="60" autocomplete="off" dir="auto" lang="ar"></div>
+      <div class="field"><label for="f-nick">Nickname or other name</label><input type="text" id="f-nick" maxlength="40" autocomplete="off"></div>
+      <div class="field"><label for="f-role">Relation</label><input type="text" id="f-role" maxlength="40" autocomplete="off" placeholder="Brother, aunt, grandfather"></div>
+      <div class="field"><span class="lab">Born</span><div class="date3" id="d-b"></div></div>
+      <div class="field"><label for="f-place">Birthplace</label><input type="text" id="f-place" maxlength="50" autocomplete="off"></div>
+      <div class="field"><label for="f-city">Lives in</label><input type="text" id="f-city" maxlength="50" autocomplete="off" placeholder="City, then state or country"></div>
+      <div class="field" id="wed-row"><span class="lab">Wedding date</span><div class="date3" id="d-w"></div></div>
+      <div class="field"><label for="f-note">Note</label><textarea id="f-note" maxlength="240"></textarea><p class="tip">Kept here for the family. It is not printed on the poster.</p></div>
+      <label class="check"><input type="checkbox" id="f-main"> Main person, shown in the large frame</label>
+
+      <h3>More photos of this person</h3>
+      <div class="album" id="album"></div>
+      <p class="tip" id="album-tip"></p>
+      <label class="btn" for="f-album" id="album-add">Add photos</label>
+      <input class="sr" type="file" id="f-album" accept="image/*" multiple>
+
+      <div class="group" id="shape-box">
+        <h3>Add family or change the order</h3>
+        <div class="grid2">
+          <button class="btn" id="add-spouse" type="button">Add spouse</button>
+          <button class="btn" id="add-child" type="button">Add child</button>
+          <button class="btn" id="add-sibling" type="button">Add brother or sister</button>
+          <button class="btn" id="add-parents" type="button">Add parents above</button>
+          <button class="btn" id="move-left" type="button">Move left</button>
+          <button class="btn" id="move-right" type="button">Move right</button>
+        </div>
+        <button class="btn danger" id="remove" type="button">Remove from tree</button>
+        <p class="tip" id="remove-note" hidden>This person anchors the top of the tree, so they stay. Change the name or photo instead.</p>
+        <div class="confirm" id="confirm" hidden>
+          <p id="confirm-text"></p>
+          <div class="grid2">
+            <button class="btn danger" id="confirm-yes" type="button">Remove</button>
+            <button class="btn" id="confirm-no" type="button">Keep</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="group" id="g-title" hidden>
+      <div class="field"><label for="f-title">Title on the ribbon</label><input type="text" id="f-title" maxlength="48" autocomplete="off"></div>
+    </div>
+
+    <div class="group" id="g-add" hidden>
+      <p class="tip">Which side of the family? They appear in the top row, next to their brother or sister. Open them afterwards to add their spouse and children, your cousins.</p>
+      <button class="btn gilt" id="side-a" type="button"></button>
+      <button class="btn gilt" id="side-b" type="button"></button>
+    </div>
+
+    <div class="group" id="g-more" hidden>
+      <button class="rowb" id="m-find" type="button"><span class="main">Find a person</span></button>
+      <button class="rowb" id="m-bdays" type="button"><span class="main">Upcoming birthdays</span></button>
+      <button class="rowb" id="m-time" type="button"><span class="main">Family timeline</span></button>
+      <button class="rowb" id="m-map" type="button"><span class="main">Map of where everyone lives</span></button>
+      <button class="rowb" id="m-theme" type="button"><span class="main">Colors</span></button>
+      <button class="rowb" id="m-print" type="button"><span class="main">Save a large picture for printing</span></button>
+      <button class="rowb" id="m-backup" type="button"><span class="main">Backup and restore</span></button>
+      <label class="check"><input type="checkbox" id="f-details"> Show birth dates and places on the poster</label>
+    </div>
+
+    <div class="group" id="g-find" hidden>
+      <div class="field"><label for="f-find">Name, relation or city</label><input type="text" id="f-find" autocomplete="off"></div>
+      <ul class="list" id="find-list"></ul>
+    </div>
+
+    <div class="group" id="g-bdays" hidden>
+      <p class="tip" id="bday-tip"></p>
+      <ul class="list" id="bday-list"></ul>
+    </div>
+
+    <div class="group" id="g-time" hidden>
+      <p class="tip">Births and weddings appear here on their own once their dates are filled in. Add any other moment below.</p>
+      <div id="time-list"></div>
+      <div class="group" id="time-add">
+        <h3>Add a moment</h3>
+        <div class="field"><span class="lab">When</span><div class="date3" id="d-m"></div></div>
+        <div class="field"><label for="m-text">What happened</label><input type="text" id="m-text" maxlength="140" autocomplete="off"></div>
+        <button class="btn gilt" id="m-add" type="button">Add moment</button>
+      </div>
+    </div>
+
+    <div class="group" id="g-theme" hidden>
+      <ul class="list" id="theme-list"></ul>
+    </div>
+
+    <div class="group" id="g-backup" hidden>
+      <p class="tip">A backup is one file holding every name, date and photo. Keep it somewhere safe; it can rebuild the whole tree. Only the admin can make or restore one.</p>
+      <button class="btn gilt" id="bk-save" type="button">Download a backup file</button>
+      <label class="btn" for="bk-file">Restore from a backup file</label>
+      <input class="sr" type="file" id="bk-file" accept=".json,application/json">
+      <div class="confirm" id="bk-confirm" hidden>
+        <p id="bk-text"></p>
+        <div class="grid2">
+          <button class="btn danger" id="bk-yes" type="button">Replace the tree</button>
+          <button class="btn" id="bk-no" type="button">Keep the current tree</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="group" id="g-acct" hidden>
+      <p class="tip" id="a-role"></p>
+      <div class="field"><label for="a-name">Your name, as the family sees it</label><input type="text" id="a-name" maxlength="50" autocomplete="name"></div>
+      <p class="tip" id="a-profile"></p>
+      <button class="btn" id="a-show" type="button">Show my profile</button>
+      <button class="btn gilt" id="a-join" type="button">Enter the family code</button>
+      <button class="btn gilt" id="a-admin" type="button">Family settings</button>
+      <button class="btn" id="a-out" type="button">Sign out</button>
+    </div>
+
+    <div class="group" id="g-admin" hidden>
+      <div class="field"><label for="ad-code">Family code</label><input type="text" id="ad-code" maxlength="40" autocomplete="off">
+        <p class="tip">Give relatives this code and the link to this site. Anyone with both can join and add to the tree. Change it to stop new people joining with the old one.</p></div>
+      <button class="btn" id="ad-code-save" type="button">Save the code</button>
+      <label class="check"><input type="checkbox" id="ad-lock"> Lock the whole tree: relatives can change only their own profile</label>
+      <label class="check"><input type="checkbox" id="ad-public"> Anyone with the link can look, without signing in</label>
+      <h3>Family members</h3>
+      <div id="ad-members"></div>
+    </div>
+
+    <button class="btn" id="p-done" type="button">Done</button>
+  </aside>
+
+  <div class="gate" id="gate">
+    <div class="gate-card">
+      <h1 id="gate-title">Family Tree</h1>
+      <p id="gate-text">Opening the family tree…</p>
+      <div class="gate-part" id="gate-auth" hidden>
+        <button class="btn gilt" id="g-google" type="button">Continue with Google</button>
+        <div class="or">or use email</div>
+        <form id="g-form" novalidate>
+          <div class="field" id="g-name-row" hidden><label for="g-name">Your name</label><input type="text" id="g-name" maxlength="50" autocomplete="name"></div>
+          <div class="field"><label for="g-email">Email</label><input type="email" id="g-email" autocomplete="email"></div>
+          <div class="field"><label for="g-pass">Password</label><input type="password" id="g-pass" autocomplete="current-password"></div>
+          <button class="btn gilt" id="g-submit" type="submit">Sign in</button>
+        </form>
+        <button class="linkish" id="g-toggle" type="button">Create a new account</button>
+        <button class="linkish" id="g-forgot" type="button">I forgot my password</button>
+      </div>
+      <div class="gate-part" id="gate-join" hidden>
+        <div class="field"><label for="g-yourname">Your name</label><input type="text" id="g-yourname" maxlength="50" autocomplete="name"></div>
+        <div class="field"><label for="g-code">Family code</label><input type="text" id="g-code" maxlength="40" autocomplete="off" autocapitalize="characters"></div>
+        <button class="btn gilt" id="g-join" type="button">Join the family tree</button>
+      </div>
+      <div class="gate-part" id="gate-setup" hidden>
+        <button class="btn gilt" id="g-setup" type="button">Make me the admin and start the tree</button>
+      </div>
+      <p id="gate-err" role="alert" hidden></p>
+      <button class="linkish" id="gate-out" type="button" hidden>Sign out</button>
+      <button class="linkish" id="gate-close" type="button" hidden>Just look for now</button>
+    </div>
+  </div>
+</main>
+
+<dialog id="shot" aria-labelledby="shot-h">
+  <h2 id="shot-h">Your picture is ready</h2>
+  <p>Download it, or press and hold the picture and choose Save.</p>
+  <img id="shot-img" alt="Family tree poster">
+  <div class="dlg-actions">
+    <a class="btn gilt" id="shot-dl" href="#" download>Download</a>
+    <button class="btn" id="shot-close" type="button">Close</button>
+  </div>
+</dialog>
+
+<dialog id="viewer" aria-label="Photo">
+  <img id="viewer-img" alt="">
+  <div class="dlg-actions">
+    <button class="btn gilt" id="v-use" type="button">Use in the frame</button>
+    <button class="btn danger" id="v-del" type="button">Remove photo</button>
+    <button class="btn" id="v-close" type="button">Close</button>
+  </div>
+</dialog>
+
+<dialog id="mapd" class="wide" aria-labelledby="map-h">
+  <h2 id="map-h">Where everyone lives</h2>
+  <p id="map-note"></p>
+  <canvas id="map-cv"></canvas>
+  <ol id="map-list"></ol>
+  <p class="tip" id="map-lost"></p>
+  <div class="dlg-actions"><button class="btn" id="map-close" type="button">Close</button></div>
+</dialog>
+
+<script src="config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
