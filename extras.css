@@ -76,3 +76,7 @@ html[lang=ar] .bigline{font-family:"Amiri",var(--serif)}
 html[lang=ar] .show p{font-family:"Amiri",var(--serif)}
 .show-bar{position:absolute;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom,0px));display:flex;justify-content:center;gap:10px;z-index:2;opacity:.85}
 @media (prefers-reduced-motion:reduce){.show-frame img,.show-frame canvas{animation:none}.show-slide{transition:none}.recdot{animation:none}}
+
+.member .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:none;max-width:60%}
+.member .acts .btn{min-height:38px;padding:4px 10px}
+.btn .badge{margin-inline-start:8px}

@@ -76,7 +76,8 @@ function LocalBackend() {
   const copy = v => v == null ? null : JSON.parse(JSON.stringify(v));
   const uidNow = () => S.user ? S.user.uid : null;
   const admin = u => !!(u && D['config/site'] && D['config/site'].adminUid === u);
-  const member = u => !!(u && D['members/' + u]);
+  const barred = u => { const s0 = D['config/site'] || {}; return !!u && Array.isArray(s0.banned) && s0.banned.includes(u); };
+  const member = u => !!(u && D['members/' + u] && D['members/' + u].pending !== true && !barred(u));
   const reads = path => {
     const u = uidNow(), c = path.split('/')[0];
     if (path === 'config/site') return true;
@@ -87,24 +88,33 @@ function LocalBackend() {
   /* the same rules as firestore.rules, in the same order */
   function may(o, u) {
     const seg = o.path.split('/'), col = seg[0], id = seg[1], old = D[o.path] || null, data = o.data || {}, del = o.op === 'del';
-    const locked = !!(D['meta/tree'] && D['meta/tree'].locked);
-    const edit = p => admin(u) || (member(u) && !!p && !p.adminLock && (p.owner === u || (!p.selfLock && !locked)));
+    const S0 = D['config/site'] || {}, locked = !!(D['meta/tree'] && D['meta/tree'].locked), inn = member(u);
+    const pm = (k, d) => { const q = S0.perms || {}; return typeof q[k] === 'boolean' ? q[k] : d; };
+    const shapeOk = pm('shape', false) && !locked, othersOk = (pm('others', false) || pm('shape', false)) && !locked, mine = pid => pid === 'm_' + u;
+    const edit = (p, pid) => admin(u) || (inn && !!p && !p.adminLock && ((p.owner === u && (pm('own', true) || mine(pid))) || (!p.selfLock && othersOk)));
+    const changed = () => { const a = old || {}; return Array.from(new Set(Object.keys(a).concat(Object.keys(data)))).filter(k => JSON.stringify(a[k]) !== JSON.stringify(data[k])); };
+    const only = list => changed().every(k => list.includes(k)), any = list => changed().some(k => list.includes(k));
     if (o.path === 'config/site') return !del && (old ? admin(u) && data.adminUid === old.adminUid : !!u && data.adminUid === u);
     if (o.path === 'config/secret') return admin(u);
     if (col === 'members') {
       if (del) return admin(u) || u === id;
-      if (!old) return u === id && (admin(u) || (!!D['config/secret'] && String(data.code || '').length >= 4 && data.code === D['config/secret'].code));
-      return admin(u) || (u === id && (data.code || '') === (old.code || ''));
+      if (!old) return u === id && (admin(u) || (!barred(u) && !!D['config/secret'] && String(data.code || '').length >= 4 && data.code === D['config/secret'].code && (data.pending === true || S0.approve === false)));
+      return admin(u) || (u === id && only(['name', 'log', 'closed', 'suggest', 'posts', 'comments', 'stories', 'recipes'])
+        && (!any(['posts', 'comments']) || pm('news', true)) && (!any(['stories']) || pm('stories', true)) && (!any(['recipes']) || pm('recipes', true)));
     }
-    if (o.path === 'meta/tree') return !del && (admin(u) || (member(u) && !!old && !old.locked && !data.locked));
+    if (o.path === 'meta/tree') return !del && (admin(u) || (inn && !!old && shapeOk && !data.locked));
     if (col === 'people') {
-      if (del) return admin(u) || (member(u) && !!old && !locked && !old.adminLock && (!old.owner || old.owner === u));
-      if (!old) return admin(u) || (member(u) && !locked && !data.adminLock && (!data.owner || data.owner === u));
-      return admin(u) || (edit(old) && !!data.adminLock === !!old.adminLock
-        && ((data.owner || null) === (old.owner || null) || (!old.owner && data.owner === u) || (old.owner === u && !data.owner))
-        && (!!data.selfLock === !!old.selfLock || old.owner === u || data.owner === u));
+      if (admin(u)) return true;
+      if (!inn) return false;
+      if (del) return !!old && !old.adminLock && ((shapeOk && (!old.owner || old.owner === u)) || mine(id));
+      if (!old) return !data.adminLock && ((shapeOk && (!data.owner || data.owner === u)) || (mine(id) && data.owner === u));
+      if (old.adminLock) return false;
+      const was = old.owner || null, now = data.owner || null;
+      if (!was && now === u && only(['owner'])) return true;
+      if (was === u && only(['owner', 'selfLock']) && (now === u || now === null)) return true;
+      return edit(old, id) && !!data.adminLock === !!old.adminLock && now === was && (!!data.selfLock === !!old.selfLock || was === u);
     }
-    if (col === 'photos' || col === 'albums') return edit(D['people/' + id]);
+    if (col === 'photos' || col === 'albums') return edit(D['people/' + id], id);
     return false;
   }
   const fire = () => setTimeout(() => Array.from(watchers).forEach(w => w()), 0);
@@ -147,12 +157,19 @@ function LocalBackend() {
 }
 
 /* ---------- who may do what (the page only offers what the rules will accept) ---------- */
+/* what the admin lets relatives do; anything the admin has not set yet uses these (the same defaults as firestore.rules) */
+const PERM = { own: true, others: false, shape: false, news: true, stories: true, recipes: true };
+const perm = k => { const q = site && site.perms; return q && typeof q[k] === 'boolean' ? q[k] : PERM[k]; };
+const needApproval = () => !(site && site.approve === false);
+const barred = () => !!(me && site && Array.isArray(site.banned) && site.banned.includes(me.uid));
+const waiting = () => Object.keys(members).filter(u => members[u] && members[u].pending === true);
 const isAdmin = () => role === 'admin';
 const isIn = () => role === 'admin' || role === 'member';
 const canRead = () => isIn() || role === 'viewer';
-const canShape = () => !!tree && (role === 'admin' || (role === 'member' && !tree.locked));
-const canEdit = id => { const p = tree && tree.people[id]; return !!p && (role === 'admin' || (role === 'member' && !p.adminLock && (p.owner === me.uid || (!p.selfLock && !tree.locked)))); };
-const canRemove = id => { const p = tree.people[id]; return role === 'admin' || (role === 'member' && !tree.locked && !p.adminLock && (!p.owner || p.owner === me.uid)); };
+const canShape = () => !!tree && (role === 'admin' || (role === 'member' && perm('shape') && !tree.locked));
+const canEdit = id => { const p = tree && tree.people[id]; return !!p && (role === 'admin' || (role === 'member' && !p.adminLock
+  && ((p.owner === me.uid && perm('own')) || (!p.selfLock && (perm('others') || perm('shape')) && !tree.locked)))); };
+const canRemove = id => { const p = tree.people[id]; return role === 'admin' || (role === 'member' && perm('shape') && !tree.locked && !p.adminLock && (!p.owner || p.owner === me.uid)); };
 const myProfile = () => me && tree ? findKey(p => p.owner === me.uid) : null;
 const myName = () => (myMember && myMember.name) || (me && (me.name || me.email.split('@')[0])) || '';
 const nameOf = uid => (members[uid] && members[uid].name) || 'a relative';
@@ -162,7 +179,9 @@ function computeRole() {
   if (site === undefined) return 'loading';
   if (site === null) return me ? 'setup' : 'out';
   if (me && site.adminUid === me.uid) return 'admin';
+  if (me && barred()) return 'barred';
   if (me && myMember === undefined) return 'loading';
+  if (me && myMember && myMember.pending === true) return 'waiting';
   if (me && myMember) return 'member';
   if (site.publicView) return 'viewer';
   return me ? 'join' : 'out';
@@ -259,14 +278,40 @@ function render() {
   L = layout();
   const vw = Math.max(200, viewport.clientWidth - 32), vh = Math.max(200, viewport.clientHeight - 32);
   if (zoomMode === 'fit') { const zf = Math.min(1, vw / L.W), zc = Math.min(zf, vh / L.H); zoom = Math.max(zc, Math.min(zf, .62)); }
-  zoom = clamp(zoom, .1, 2.4);
+  zoom = clamp(zoom, .1, MAXZ);
   stage.style.width = Math.round(L.W * zoom) + 'px'; stage.style.height = Math.round(L.H * zoom) + 'px';
   let k = zoom * (window.devicePixelRatio || 1);
-  if (L.W * k * L.H * k > 14e6) k = Math.sqrt(14e6 / (L.W * L.H));
-  cv.width = Math.round(L.W * k); cv.height = Math.round(L.H * k);
+  if (L.W * k * L.H * k > 10e6) k = Math.sqrt(10e6 / (L.W * L.H));
+  cv.width = Math.round(L.W * k); cv.height = Math.round(L.H * k); baseK = cv.width / L.W;
   const c = cv.getContext('2d'); c.setTransform(cv.width / L.W, 0, 0, cv.height / L.H, 0, 0);
-  scene(c); buildHits();
+  scene(c); buildHits(); sharpen();
 }
+/* The whole poster is one picture, and a picture that large has a size limit, so close up it would turn soft.
+   A second, small picture is drawn over just the part on screen at full sharpness, and redrawn after scrolling or pinching. */
+const MAXZ = 3;
+const sharp = document.createElement('canvas'); sharp.className = 'sharp'; sharp.hidden = true; sharp.setAttribute('aria-hidden', 'true'); stage.insertBefore(sharp, hits);
+let baseK = 0, sharpTimer = 0;
+function sharpSoon() { clearTimeout(sharpTimer); sharpTimer = setTimeout(sharpen, 120); }
+function sharpen() {
+  clearTimeout(sharpTimer); sharpTimer = 0;
+  if (!tree || !L || stage.hidden) { sharp.hidden = true; return; }
+  const vv = window.visualViewport, s = (window.devicePixelRatio || 1) * Math.max(1, vv ? vv.scale : 1);
+  if (baseK >= zoom * s * .97) { sharp.hidden = true; return; }
+  const sr = stage.getBoundingClientRect(), vr = viewport.getBoundingClientRect();
+  let l = Math.max(sr.left, vr.left), t = Math.max(sr.top, vr.top), r = Math.min(sr.right, vr.right), b = Math.min(sr.bottom, vr.bottom);
+  if (vv) { l = Math.max(l, vv.offsetLeft); t = Math.max(t, vv.offsetTop); r = Math.min(r, vv.offsetLeft + vv.width); b = Math.min(b, vv.offsetTop + vv.height); }
+  if (r - l < 2 || b - t < 2) { sharp.hidden = true; return; }
+  const pad = 160 / Math.max(1, vv ? vv.scale : 1);
+  l = Math.max(sr.left, l - pad); t = Math.max(sr.top, t - pad); r = Math.min(sr.right, r + pad); b = Math.min(sr.bottom, b + pad);
+  const x = l - sr.left, y = t - sr.top, w = r - l, h = b - t;
+  let k = s; if (w * h * k * k > 10e6) k = Math.sqrt(10e6 / (w * h));
+  sharp.width = Math.max(1, Math.round(w * k)); sharp.height = Math.max(1, Math.round(h * k));
+  sharp.style.left = x + 'px'; sharp.style.top = y + 'px'; sharp.style.width = w + 'px'; sharp.style.height = h + 'px';
+  const c = sharp.getContext('2d'); c.setTransform(zoom * k, 0, 0, zoom * k, -x * k, -y * k);
+  scene(c); sharp.hidden = false;
+}
+viewport.addEventListener('scroll', sharpSoon, { passive: true });
+if (window.visualViewport) { visualViewport.addEventListener('resize', sharpSoon); visualViewport.addEventListener('scroll', sharpSoon); }
 const renderSoon = () => { if (!raf) raf = requestAnimationFrame(render); };
 function status(msg, err, sticky) {
   const el = $('status'); el.textContent = msg; el.classList.toggle('err', !!err);
@@ -276,7 +321,7 @@ function status(msg, err, sticky) {
 function setZoom(f) {
   if (!L) return;
   const rx = (viewport.scrollLeft + viewport.clientWidth / 2) / Math.max(1, viewport.scrollWidth), ry = (viewport.scrollTop + viewport.clientHeight / 2) / Math.max(1, viewport.scrollHeight);
-  if (f) { zoomMode = 'manual'; zoom = clamp(zoom * f, .1, 2.4); } else zoomMode = 'fit';
+  if (f) { zoomMode = 'manual'; zoom = clamp(zoom * f, .1, MAXZ); } else zoomMode = 'fit';
   render();
   viewport.scrollLeft = rx * viewport.scrollWidth - viewport.clientWidth / 2; viewport.scrollTop = ry * viewport.scrollHeight - viewport.clientHeight / 2;
 }
@@ -294,7 +339,7 @@ function save(extra) {
   if (!tree || !base) return Promise.resolve();
   const now = snap(tree), ops = Array.isArray(extra) ? extra.slice() : [];
   if (now.meta !== base.meta) ops.push({ op: 'set', path: 'meta/tree', data: JSON.parse(now.meta) });
-  Object.keys(now.people).forEach(id => { if (now.people[id] !== base.people[id]) ops.push({ op: 'set', path: 'people/' + id, data: JSON.parse(now.people[id]) }); });
+  Object.keys(now.people).forEach(id => { if (now.people[id] !== base.people[id]) ops.push({ op: 'set', path: 'people/' + id, data: lean(id, JSON.parse(now.people[id])) }); });
   Object.keys(base.people).forEach(id => { if (!(id in now.people)) ops.push({ op: 'del', path: 'photos/' + id }, { op: 'del', path: 'people/' + id }); });
   if (!ops.length) { status('Saved'); return Promise.resolve(); }
   logOps(now).forEach(o => ops.push(o));
@@ -312,6 +357,12 @@ function save(extra) {
   });
 }
 const saveNow = extra => save(extra).catch(() => {});
+/* a field this profile never had, still empty, is not written: the database then sees only what really changed */
+function lean(id, d) {
+  const raw = rPeople && rPeople[id];
+  if (raw) Object.keys(d).forEach(k => { const v = d[k]; if (!(k in raw) && (v === '' || v === null || v === false || v === 0 || (Array.isArray(v) && !v.length))) delete d[k]; });
+  return d;
+}
 function logOps(now) {
   if (!isIn() || !me || !members[me.uid]) return [];
   const ev = [], skip = ['fx', 'fy', 'z'], who = q => q.name || q.ar || q.role || '';
@@ -1085,11 +1136,12 @@ function fillPerson() {
 
   const note = p.adminLock ? 'Locked by the admin. Only the admin can change this profile.'
     : p.selfLock ? (mine ? 'You locked your profile. Only you and the admin can change it.' : 'Locked by ' + nameOf(p.owner) + '. Only they and the admin can change it.')
-    : p.owner ? (mine ? 'This is your profile.' : 'This is the profile of ' + nameOf(p.owner) + '.')
+    : p.owner ? (mine ? 'This is your profile.' : 'This is the profile of ' + nameOf(p.owner) + '.') + (ok || admin ? '' : ' Only the admin changes it. You can suggest a change.')
     : !isIn() ? 'You are looking only. Sign in and join the family to change things.'
-    : tree.locked && !admin ? 'The admin has locked the tree. You can change only your own profile.' : '';
+    : tree.locked && !admin ? 'The admin has locked the tree. You can change only your own profile.'
+    : !ok && !admin ? 'Only the admin changes this profile. You can suggest a change.' : '';
   $('lock-note').textContent = note; $('lock-note').hidden = !note;
-  $('claim').hidden = !(isIn() && !p.owner && !myProfile() && ok);
+  $('claim').hidden = !(isIn() && !p.owner && !myProfile() && !p.adminLock && !p.pet);
   $('release').hidden = !mine || p.adminLock;
   $('selflock-row').hidden = !((mine && !p.adminLock) || (admin && p.owner && !mine));
   $('selflock-text').textContent = mine ? 'Lock my profile so nobody else can change it' : 'Locked by its owner';
@@ -1098,7 +1150,7 @@ function fillPerson() {
   $('owner-row').hidden = !admin;
   if (admin) {
     const sel = $('f-owner'); sel.textContent = '';
-    [['', 'Nobody yet']].concat(Object.keys(members).map(u => [u, members[u].name || members[u].email || 'A relative'])).forEach(o => { const e = document.createElement('option'); e.value = o[0]; e.textContent = o[1]; sel.appendChild(e); });
+    [['', 'Nobody yet']].concat(Object.keys(members).filter(u => members[u].pending !== true).map(u => [u, members[u].name || members[u].email || 'A relative'])).forEach(o => { const e = document.createElement('option'); e.value = o[0]; e.textContent = o[1]; sel.appendChild(e); });
     sel.value = p.owner && members[p.owner] ? p.owner : '';
   }
   $('lock-box').hidden = !note && $('claim').hidden && $('release').hidden && $('selflock-row').hidden && !admin;
@@ -1126,21 +1178,41 @@ function fillAcct() {
 function fillAdmin() {
   if (!isAdmin()) { closePanel(); return; }
   if (document.activeElement !== $('ad-code')) $('ad-code').value = secret ? secret.code : '';
-  $('ad-public').checked = !!site.publicView; $('ad-lock').checked = !!tree.locked;
+  $('ad-public').checked = !!site.publicView; $('ad-lock').checked = !!tree.locked; $('ad-approve').checked = needApproval();
+  Object.keys(PERM).forEach(k => { $('pm-' + k).checked = perm(k); });
+  $('pm-others').disabled = perm('shape'); if (perm('shape')) $('pm-others').checked = true;
+  const mk = (text, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn' + (cls ? ' ' + cls : ''); b.textContent = text; b.onclick = fn; return b; };
+  const twice = (text, sure, fn) => { const b = mk(text, () => { if (b.dataset.sure) fn(); else { b.dataset.sure = '1'; b.textContent = sure; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = text; } }, 4000); } }, 'danger'); return b; };
+  const wait = $('ad-pending'); wait.textContent = '';
+  waiting().forEach(uid => {
+    const m = members[uid], row = document.createElement('div'), d = document.createElement('div'), s = document.createElement('small'), acts = document.createElement('div');
+    const w = typeof m.wants === 'string' && Object.prototype.hasOwnProperty.call(tree.people, m.wants) ? tree.people[m.wants] : null;
+    row.className = 'member'; d.textContent = m.name || 'A relative'; s.textContent = (m.email || '') + (w ? (m.email ? ', ' : '') + 'invited as ' + label(w) : '');
+    d.appendChild(s); acts.className = 'acts'; acts.append(mk('Let in', () => letIn(uid), 'gilt'), mk('Turn away', () => turnAway(uid)), twice('Block', 'Tap again to block', () => block(uid)));
+    row.append(d, acts); wait.appendChild(row);
+  });
+  $('ad-pending-h').hidden = !wait.children.length;
   const box = $('ad-members'); box.textContent = '';
-  Object.keys(members).sort((a, b) => (members[a].name || '').localeCompare(members[b].name || '')).forEach(uid => {
+  Object.keys(members).filter(u => members[u].pending !== true).sort((a, b) => (members[a].name || '').localeCompare(members[b].name || '')).forEach(uid => {
     const m = members[uid], row = document.createElement('div'), d = document.createElement('div'), s = document.createElement('small'), own = findKey(p => p.owner === uid);
     row.className = 'member'; d.textContent = m.name || 'A relative';
     s.textContent = (m.email || '') + (own ? (m.email ? ', ' : '') + 'profile: ' + label(tree.people[own]) : (m.email ? ', ' : '') + 'no profile picked');
     d.appendChild(s); row.appendChild(d);
     if (uid === site.adminUid) { const t = document.createElement('small'); t.textContent = 'Admin'; row.appendChild(t); }
     else {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn danger'; b.textContent = 'Remove';
-      b.onclick = () => { if (b.dataset.sure) removeMember(uid); else { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Remove'; } }, 4000); } };
-      row.appendChild(b);
+      const acts = document.createElement('div'); acts.className = 'acts';
+      acts.append(twice('Remove', 'Tap again to remove', () => removeMember(uid)), twice('Block', 'Tap again to block', () => block(uid)));
+      row.appendChild(acts);
     }
     box.appendChild(row);
   });
+  const gone = $('ad-blocked'); gone.textContent = '';
+  (Array.isArray(site.banned) ? site.banned : []).forEach(uid => {
+    const row = document.createElement('div'), d = document.createElement('div');
+    row.className = 'member'; d.textContent = (site.bannedNames && site.bannedNames[uid]) || 'A relative';
+    row.append(d, mk('Unblock', () => unblock(uid))); gone.appendChild(row);
+  });
+  $('ad-blocked-h').hidden = !gone.children.length;
 }
 const hooks = {};
 const hook = (name, arg) => (hooks[name] || []).forEach(fn => { try { fn(arg); } catch (e) { console.error(e); } });
@@ -1236,9 +1308,9 @@ const IN_APP = /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|Snapchat|TikTok
 function drawGate() {
   /* an admin whose first setup stopped halfway has a site but no tree yet: offer to start it again */
   const noTree = role === 'admin' && rMeta === null && rPeople !== undefined && !settingUp && !saving;
-  const show = role === 'loading' || role === 'out' || role === 'setup' || role === 'join' || noTree || (role === 'viewer' && wantGate);
+  const show = role === 'loading' || role === 'out' || role === 'setup' || role === 'join' || role === 'waiting' || role === 'barred' || noTree || (role === 'viewer' && wantGate);
   $('gate').hidden = !show; if (!show) return;
-  const step = role === 'loading' ? 'wait' : !me ? 'auth' : role === 'setup' || noTree ? 'setup' : 'join';
+  const step = role === 'loading' ? 'wait' : !me ? 'auth' : role === 'setup' || noTree ? 'setup' : role === 'waiting' || role === 'barred' ? role : 'join';
   $('gate-auth').hidden = step !== 'auth'; $('gate-join').hidden = step !== 'join'; $('gate-setup').hidden = step !== 'setup';
   $('gate-out').hidden = !me || step === 'wait'; $('gate-close').hidden = role !== 'viewer';
   $('gate-title').textContent = (tree && tree.title) || 'Family Tree';
@@ -1247,7 +1319,9 @@ function drawGate() {
       + (IN_APP && !be.demo ? ' If the Google button does not open here, open this page in Safari or Chrome, or use email and a password.' : '')
     : noTree ? 'The tree has not been started yet. Start it now.'
     : step === 'setup' ? 'You are the first one here. The first person becomes the admin, who manages the family and can lock things.'
-    : 'Enter the family code to join. The admin of this tree can give it to you.';
+    : step === 'waiting' ? 'Thank you. The admin will let you in soon. The family tree opens here as soon as they do.'
+    : step === 'barred' ? 'The admin has removed you from this family tree.'
+    : 'Enter the family code to join. The admin of this tree can give it to you.' + (needApproval() ? ' The admin then lets you in.' : '');
   if (step === 'auth') {
     $('g-name-row').hidden = !newAccount; $('g-submit').textContent = newAccount ? 'Create account' : 'Sign in';
     $('g-toggle').textContent = newAccount ? 'I already have an account' : 'Create a new account'; $('g-forgot').hidden = newAccount;
@@ -1257,6 +1331,9 @@ function drawGate() {
 function ui() {
   drawGate();
   $('acct').textContent = !me ? 'Sign in' : isAdmin() ? 'Admin' : 'Account';
+  const n = isAdmin() ? waiting().length : 0;
+  if (n) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = String(n); $('acct').appendChild(b); }
+  $('a-admin').textContent = 'Family settings'; if (n) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = String(n); $('a-admin').appendChild(b); }
   if (selected) fillPanel();
   renderSoon();
   hook('ui');
@@ -1281,9 +1358,35 @@ function join() {
   if (!name) { gateError('Type your name first.'); return; }
   if (code.length < 4) { gateError('Type the family code.'); return; }
   gateError('');
-  be.commit([{ op: 'set', path: 'members/' + me.uid, data: { name, email: me.email, code, joinedAt: Date.now() } }])
-    .then(() => { $('g-code').value = ''; wantGate = false; status('Welcome. Tap your own frame and choose “This is me”.', false, true); },
+  const data = { name, email: me.email, code, joinedAt: Date.now() }, wants = window.FTJoinWants;
+  if (needApproval()) data.pending = true;
+  if (typeof wants === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(wants)) data.wants = wants;
+  be.commit([{ op: 'set', path: 'members/' + me.uid, data }])
+    .then(() => { $('g-code').value = ''; wantGate = false; if (!data.pending) status('Welcome. Tap your own frame and choose “This is me”.', false, true); },
       e => gateError(e && e.code === 'permission-denied' ? 'That code is not right. Check it with the admin.' : 'Joining did not work. Check your connection and try again.'));
+}
+const siteSave = patch => be.commit([{ op: 'set', path: 'config/site', data: Object.assign({}, site, patch) }]);
+function letIn(uid) {
+  const m = members[uid]; if (!isAdmin() || !m) return;
+  be.commit([{ op: 'merge', path: 'members/' + uid, data: { pending: false } }]).then(() => {
+    /* someone who came through an invite link gets the profile the link was made for */
+    const w = m.wants, P = tree && tree.people;
+    if (typeof w === 'string' && P && Object.prototype.hasOwnProperty.call(P, w) && !P[w].owner && !P[w].pet && !findKey(q => q.owner === uid)) change(() => { tree.people[w].owner = uid; });
+    status('Let in');
+  }, () => status('That did not save. Try again.', true));
+}
+function turnAway(uid) { if (isAdmin()) be.commit([{ op: 'del', path: 'members/' + uid }]).catch(() => status('That did not save. Try again.', true)); }
+function block(uid) {
+  if (!isAdmin() || uid === site.adminUid) return;
+  const m = members[uid] || {}, names = Object.assign({}, site.bannedNames || {});
+  names[uid] = str(m.name || m.email || '', 60);
+  siteSave({ banned: (Array.isArray(site.banned) ? site.banned : []).filter(x => x !== uid).concat([uid]), bannedNames: names })
+    .then(() => { if (tree) removeMember(uid); else turnAway(uid); status('Blocked'); }, () => status('That did not save. Try again.', true));
+}
+function unblock(uid) {
+  if (!isAdmin()) return;
+  const names = Object.assign({}, site.bannedNames || {}); delete names[uid];
+  siteSave({ banned: (Array.isArray(site.banned) ? site.banned : []).filter(x => x !== uid), bannedNames: names }).then(() => status('Unblocked'), () => status('That did not save. Try again.', true));
 }
 function removeMember(uid) {
   if (!isAdmin()) return;
@@ -1303,7 +1406,7 @@ wedIn.on(() => { if (!isPerson(selected)) return; const ck = coupleKey(selected)
 $('f-title').addEventListener('input', () => { if (canShape()) typed(() => { tree.title = str($('f-title').value, 48); }); });
 $('f-main').addEventListener('change', () => { const id = selected, on = $('f-main').checked; if (!isPerson(id) || !canShape()) return; change(() => { Object.keys(tree.people).forEach(k => { tree.people[k].featured = false; }); tree.people[id].featured = on; }); fillPanel(); });
 $('f-details').addEventListener('change', () => { if (canShape()) change(() => { tree.details = $('f-details').checked; }); });
-$('claim').onclick = () => { const id = selected; if (!isPerson(id) || !canEdit(id) || myProfile()) return; change(() => { tree.people[id].owner = me.uid; }); fillPanel(); status('This is now your profile. You can lock it so only you can change it.', false, true); };
+$('claim').onclick = () => { const id = selected; if (!isPerson(id) || !isIn() || tree.people[id].owner || tree.people[id].adminLock || myProfile()) return; change(() => { tree.people[id].owner = me.uid; }); fillPanel(); status('This is now your profile. You can lock it so only you can change it.', false, true); };
 $('release').onclick = () => { const id = selected; if (!isPerson(id) || tree.people[id].owner !== me.uid) return; change(() => { tree.people[id].owner = null; tree.people[id].selfLock = false; }); fillPanel(); };
 $('f-selflock').addEventListener('change', () => { const id = selected, on = $('f-selflock').checked; if (!isPerson(id)) return; const p = tree.people[id]; if (!(isAdmin() || (p.owner === me.uid && !p.adminLock))) { fillPanel(); return; } change(() => { tree.people[id].selfLock = on; }); fillPanel(); });
 $('f-adminlock').addEventListener('change', () => { const id = selected, on = $('f-adminlock').checked; if (!isPerson(id) || !isAdmin()) return; change(() => { tree.people[id].adminLock = on; }); fillPanel(); });
@@ -1402,7 +1505,7 @@ $('a-join').onclick = () => { wantGate = true; closePanel(); gateError(''); draw
 $('a-out').onclick = () => { closePanel(); be.out(); };
 $('a-name').addEventListener('input', () => {
   clearTimeout(nameTimer);
-  nameTimer = setTimeout(() => { const name = str($('a-name').value, 50).trim(); if (!name || !isIn() || !myMember) return; be.commit([{ op: 'set', path: 'members/' + me.uid, data: Object.assign({}, myMember, { name }) }]).then(() => status('Name saved'), () => status('Your name did not save. Try again.', true)); }, 700);
+  nameTimer = setTimeout(() => { const name = str($('a-name').value, 50).trim(); if (!name || !isIn() || !myMember) return; be.commit([{ op: 'merge', path: 'members/' + me.uid, data: { name } }]).then(() => status('Name saved'), () => status('Your name did not save. Try again.', true)); }, 700);
 });
 $('ad-code-save').onclick = () => {
   const code = str($('ad-code').value, 40).trim();
@@ -1410,7 +1513,15 @@ $('ad-code-save').onclick = () => {
   be.commit([{ op: 'set', path: 'config/secret', data: { code } }]).then(() => status('Family code saved'), () => status('The code did not save. Try again.', true));
 };
 $('ad-lock').addEventListener('change', () => { if (isAdmin()) change(() => { tree.locked = $('ad-lock').checked; }); });
-$('ad-public').addEventListener('change', () => { if (!isAdmin()) return; be.commit([{ op: 'set', path: 'config/site', data: Object.assign({}, site, { publicView: $('ad-public').checked }) }]).then(() => status('Saved'), () => status('That did not save. Try again.', true)); });
+$('ad-public').addEventListener('change', () => { if (!isAdmin()) return; siteSave({ publicView: $('ad-public').checked }).then(() => status('Saved'), () => status('That did not save. Try again.', true)); });
+$('ad-approve').addEventListener('change', () => { if (!isAdmin()) return; siteSave({ approve: $('ad-approve').checked }).then(() => status('Saved'), () => status('That did not save. Try again.', true)); });
+Object.keys(PERM).forEach(k => $('pm-' + k).addEventListener('change', () => {
+  if (!isAdmin()) return;
+  const next = {}; Object.keys(PERM).forEach(j => { next[j] = $('pm-' + j).checked; });
+  siteSave({ perms: next }).then(() => status('Saved'), () => status('That did not save. Try again.', true));
+  /* the old all-or-nothing tree lock gives way to these switches */
+  if (tree && tree.locked) change(() => { tree.locked = false; });
+}));
 $('g-google').onclick = () => { gateError(''); be.google().catch(e => gateError(authMessage(e))); };
 $('g-toggle').onclick = () => { newAccount = !newAccount; gateError(''); drawGate(); };
 $('g-form').addEventListener('submit', e => {
@@ -1440,7 +1551,7 @@ window.FT = {
   get tree() { return tree; }, get me() { return me; }, get role() { return role; }, get members() { return members; }, get photos() { return photos; },
   get selected() { return selected; }, get secret() { return secret; }, get site() { return site; }, get layout() { return L; }, get geo() { return geo; },
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
-  isAdmin, isIn, canRead, canEdit, canShape, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
+  isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,
   showDate, dp, newId, fileName, albumList: id => be.list(albumPath(id)), okPhoto, MON, FD, FS
 };

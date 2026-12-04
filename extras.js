@@ -68,7 +68,10 @@ const arr = (uid, key) => { const d = FT.members[uid]; return d && Array.isArray
 const write = (uid, key, list) => FT.be.commit([{ op: 'merge', path: 'members/' + uid, data: { [key]: list } }]);
 const addMine = (key, item, cap) => write(FT.me.uid, key, arr(FT.me.uid, key).concat([item]).slice(-cap));
 const dropItem = (uid, key, id) => write(uid, key, arr(uid, key).filter(x => x && x.id !== id));
-const mayRemove = x => FT.me && (x.uid === FT.me.uid || FT.isAdmin());
+/* the admin can always remove; a relative removes their own, while the admin still lets relatives use that feature */
+const allowed = k => FT.isAdmin() || (FT.isIn() && FT.perm(k));
+const mayRemove = (x, k) => !!FT.me && (FT.isAdmin() || (x.uid === FT.me.uid && allowed(k)));
+const adminOnly = what => el('p', { class: 'muted', text: P('Only the admin adds ' + what[0] + ' here.', 'المشرف وحده يضيف ' + what[1] + ' هنا.') });
 
 /* ---------- photos and voice clips ---------- */
 const media = new Map();
@@ -117,15 +120,20 @@ const forget = () => { invite = null; try { sessionStorage.removeItem('ft-invite
 function followInvite() {
   $('invite-note').hidden = !(invite && !FT.me);
   if (!invite || !FT.me) return;
-  if (FT.role === 'join' && !invite.tried) {
-    invite.tried = true; $('g-code').value = invite.code;
+  const joining = FT.role === 'join' || FT.role === 'viewer';
+  if (joining && !invite.tried) {
+    /* the invite belongs to whoever signs in to use it, and to nobody who signs in after them on this device */
+    invite.tried = true; invite.uid = FT.me.uid; try { sessionStorage.setItem('ft-invite', JSON.stringify(invite)); } catch (e) {}
+    $('g-code').value = invite.code; window.FTJoinWants = invite.as || '';
     if (!$('g-yourname').value.trim()) $('g-yourname').value = FT.myName();
-    if ($('g-yourname').value.trim()) setTimeout(() => { if (FT.role === 'join') $('g-join').click(); }, 60);
+    if ($('g-yourname').value.trim()) setTimeout(() => { if (FT.role === 'join' || FT.role === 'viewer') $('g-join').click(); }, 60);
     return;
   }
+  if (joining || FT.role === 'waiting' || FT.role === 'loading') return;
+  if (invite.uid !== FT.me.uid) { forget(); return; }
   if (!FT.isIn() || !FT.tree) return;
   const id = invite.as, p = has(id) ? FT.tree.people[id] : null; forget();
-  if (p && !p.owner && !FT.myProfile() && FT.canEdit(id)) {
+  if (p && !p.owner && !p.adminLock && !p.pet && !FT.myProfile()) {
     FT.change(() => { FT.tree.people[id].owner = FT.me.uid; });
     FT.status(P('Welcome. This is your profile now; you can lock it.', 'أهلًا بك. هذا ملفك الآن، ويمكنك قفله.'), false, true);
     setTimeout(() => { if (FT.tree && FT.tree.people[id]) { FT.openPanel(id); FT.reveal(id); } }, 300);
@@ -137,7 +145,7 @@ function openInvite(id) {
   show(() => P('Invite link', 'رابط دعوة'), box => {
     const name = FT.label(FT.tree.people[id]), text = P('Join our family tree. Open this link and sign in:', 'انضمّ إلى شجرة عائلتنا. افتح هذا الرابط وسجّل الدخول:') + ' ' + link;
     const inp = el('input', { type: 'text', readOnly: true, value: link, id: 'x-link', dir: 'ltr', onfocus: () => inp.select() });
-    box.append(el('p', { text: P('Send this link to ' + name + '. When they open it and sign in, they join the family and this profile becomes theirs. No code to type.', 'أرسل هذا الرابط إلى ' + name + '. عند فتحه وتسجيل الدخول ينضمّ إلى العائلة ويصبح هذا الملف ملفه، دون كتابة أي رمز.') }),
+    box.append(el('p', { text: FT.needApproval() ? P('Send this link to ' + name + '. When they open it and sign in, they ask to join with no code to type. Let them in from Family settings and this profile becomes theirs.', 'أرسل هذا الرابط إلى ' + name + '. عند فتحه وتسجيل الدخول يطلب الانضمام دون كتابة أي رمز. اسمح له بالدخول من إعدادات العائلة فيصبح هذا الملف ملفه.') : P('Send this link to ' + name + '. When they open it and sign in, they join the family and this profile becomes theirs. No code to type.', 'أرسل هذا الرابط إلى ' + name + '. عند فتحه وتسجيل الدخول ينضمّ إلى العائلة ويصبح هذا الملف ملفه، دون كتابة أي رمز.') }),
       field(P('Link for ' + name, 'رابط ' + name), inp),
       el('div', { class: 'row' },
         btn(P('Copy link', 'نسخ الرابط'), () => { (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => say(P('Link copied.', 'تم نسخ الرابط.')), () => { inp.focus(); inp.select(); say(P('Press and hold the link to copy it.', 'اضغط مطوّلًا على الرابط لنسخه.')); }); }, 'gilt'),
@@ -200,12 +208,14 @@ function openStories(id) {
     const p = has(id) ? FT.tree.people[id] : null; if (!p) { dlg.close(); return; }
     box.append(el('p', { class: 'bigline', keep: true, text: FT.label(p) }));
     if (needMember(box)) return;
+    const canAdd = allowed('stories');
     const text = el('textarea', { id: 'x-story', k: 'story' + id, maxLength: 2000, placeholder: P('A memory, a saying, something they always did…', 'ذكرى، قول مأثور، شيء كان يفعله دائمًا…') });
     const voice = el('div', { class: 'row' });
     if (rec) voice.append(el('span', { class: 'recdot' }), el('span', { id: 'x-rec-time', text: rec.sec + 's' }), btn(P('Stop recording', 'إيقاف التسجيل'), () => { if (rec && rec.mr.state !== 'inactive') rec.mr.stop(); }, 'gilt'));
     else if (draftVoice) voice.append(el('audio', { controls: true, src: draftVoice.data, class: 'grow' }), btn(P('Discard recording', 'حذف التسجيل'), () => { draftVoice = null; repaint(); }));
     else voice.append(btn(P('Record a voice (up to 90 seconds)', 'سجّل صوتًا (حتى 90 ثانية)'), startRecording));
-    box.append(field(P('Write a story about ' + FT.label(p), 'اكتب حكاية عن ' + FT.label(p)), text), voice,
+    if (!canAdd) box.append(adminOnly(['stories', 'الحكايات']));
+    else box.append(field(P('Write a story about ' + FT.label(p), 'اكتب حكاية عن ' + FT.label(p)), text), voice,
       el('div', { class: 'row' }, btn(P('Add the story', 'إضافة الحكاية'), async () => {
         const t = text.value.trim(); if (!t && !draftVoice) { say(P('Write a few words or record a voice first.', 'اكتب بضع كلمات أو سجّل صوتًا أولًا.'), true); return; }
         if (rec) { say(P('Stop the recording first.', 'أوقف التسجيل أولًا.'), true); return; }
@@ -223,7 +233,7 @@ function openStories(id) {
       if (s.text) c.append(el('p', { class: 'body', keep: true, dir: 'auto', text: clip(s.text, 2000) }));
       if (s.voice) { const slot = el('div'); slot.append(btn(P('Play the voice', 'تشغيل الصوت') + (s.dur ? ' (' + (+s.dur || 0) + 's)' : ''), () => { getMedia(s.voice, AUD).then(d => { slot.textContent = ''; const bad = () => { slot.textContent = ''; slot.append(el('span', { class: 'muted', text: P('This recording could not be played on this device.', 'تعذّر تشغيل هذا التسجيل على هذا الجهاز.') })); };
         if (d) slot.append(el('audio', { controls: true, autoplay: true, src: d, onerror: bad })); else bad(); }); })); c.append(slot); }
-      if (mayRemove(s)) c.append(el('button', { class: 'linkish', type: 'button', text: P('Remove', 'حذف'), onclick: () => { dropItem(s.uid, 'stories', s.id).then(() => { if (s.voice) dropMedia(s.voice); }, failed); } }));
+      if (mayRemove(s, 'stories')) c.append(el('button', { class: 'linkish', type: 'button', text: P('Remove', 'حذف'), onclick: () => { dropItem(s.uid, 'stories', s.id).then(() => { if (s.voice) dropMedia(s.voice); }, failed); } }));
       box.append(c);
     });
   });
@@ -239,8 +249,10 @@ function openNews() {
   post.photo = ''; decorate();
   show(() => P('Family news', 'أخبار العائلة'), box => {
     if (needMember(box)) return;
+    const canPost = allowed('news');
     const text = el('textarea', { id: 'x-post', k: 'post', maxLength: 1500, placeholder: P('A new baby, a graduation, Eid greetings…', 'مولود جديد، تخرّج، تهنئة بالعيد…') });
-    box.append(field(P('Share news with the family', 'شارك خبرًا مع العائلة'), text), el('div', { class: 'row' }, photoPicker(post),
+    if (!canPost) box.append(adminOnly(['news', 'الأخبار']));
+    else box.append(field(P('Share news with the family', 'شارك خبرًا مع العائلة'), text), el('div', { class: 'row' }, photoPicker(post),
       btn(P('Post', 'نشر'), async () => {
         const t = text.value.trim(); if (!t && !post.photo) { say(P('Write something or add a photo first.', 'اكتب شيئًا أو أضف صورة أولًا.'), true); return; }
         try { say(P('Saving…', 'جارٍ الحفظ…')); const item = { id: FT.newId(), text: t.slice(0, 1500), at: Date.now() }; if (post.photo) item.photo = await putMedia('photo', post.photo); await addMine('posts', item, 100); post.photo = ''; text.value = ''; say(P('Posted.', 'تم النشر.')); }
@@ -253,12 +265,12 @@ function openNews() {
       if (n.text) c.append(el('p', { class: 'body', keep: true, dir: 'auto', text: clip(n.text, 1500) }));
       if (n.photo) c.append(picture(n.photo));
       const mine = cmts.filter(x => x.on === n.id).sort((a, b) => a.at - b.at);
-      if (mine.length) { const wrap = el('div', { class: 'cmt' }); mine.forEach(x => { const line = el('p', { keep: true, dir: 'auto' }, el('b', { text: who(x.uid) + ': ' }), clip(x.text, 500)); if (mayRemove(x)) line.append(' ', el('button', { class: 'linkish', type: 'button', text: P('Remove', 'حذف'), onclick: () => dropItem(x.uid, 'comments', x.id).catch(failed) })); wrap.append(line); }); c.append(wrap); }
+      if (mine.length) { const wrap = el('div', { class: 'cmt' }); mine.forEach(x => { const line = el('p', { keep: true, dir: 'auto' }, el('b', { text: who(x.uid) + ': ' }), clip(x.text, 500)); if (mayRemove(x, 'news')) line.append(' ', el('button', { class: 'linkish', type: 'button', text: P('Remove', 'حذف'), onclick: () => dropItem(x.uid, 'comments', x.id).catch(failed) })); wrap.append(line); }); c.append(wrap); }
       const inp = el('input', { type: 'text', k: 'c' + n.id, maxLength: 500, placeholder: P('Write a comment', 'اكتب تعليقًا'), 'aria-label': P('Write a comment', 'اكتب تعليقًا') });
       const send = () => { const t = inp.value.trim(); if (!t) return; inp.value = ''; addMine('comments', { id: FT.newId(), on: n.id, text: t.slice(0, 500), at: Date.now() }, 300).catch(failed); };
       inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); send(); } };
-      c.append(el('div', { class: 'row' }, el('div', { class: 'grow' }, inp), btn(P('Send', 'إرسال'), send)));
-      if (mayRemove(n)) c.append(el('button', { class: 'linkish', type: 'button', text: P('Remove this post', 'حذف هذا المنشور'), onclick: () => { dropItem(n.uid, 'posts', n.id).then(() => { if (n.photo) dropMedia(n.photo); }, failed); } }));
+      if (canPost) c.append(el('div', { class: 'row' }, el('div', { class: 'grow' }, inp), btn(P('Send', 'إرسال'), send)));
+      if (mayRemove(n, 'news')) c.append(el('button', { class: 'linkish', type: 'button', text: P('Remove this post', 'حذف هذا المنشور'), onclick: () => { dropItem(n.uid, 'posts', n.id).then(() => { if (n.photo) dropMedia(n.photo); }, failed); } }));
       box.append(c);
     });
   });
@@ -279,11 +291,12 @@ function openRecipes() {
       if (cur.photo) box.append(el('div', { class: 'card' }, picture(cur.photo)));
       if (cur.ing) box.append(el('div', { class: 'card' }, el('b', { text: P('Ingredients', 'المقادير') }), el('p', { class: 'body', keep: true, dir: 'auto', text: clip(cur.ing, 1500) })));
       if (cur.steps) box.append(el('div', { class: 'card' }, el('b', { text: P('How to make it', 'طريقة التحضير') }), el('p', { class: 'body', keep: true, dir: 'auto', text: clip(cur.steps, 3000) })));
-      if (mayRemove(cur)) box.append(el('div', { class: 'row' },
-        cur.uid === FT.me.uid ? btn(P('Edit', 'تعديل'), () => { rv = { mode: 'edit', id: cur.id }; recipe.photo = ''; recipe.photoRef = cur.photo || null; if (cur.photo) getMedia(cur.photo, IMG).then(d => { if (d && rv.id === cur.id && recipe.photoRef) { recipe.photo = d; repaint(); } }); repaint(); }) : null,
+      if (mayRemove(cur, 'recipes')) box.append(el('div', { class: 'row' },
+        cur.uid === FT.me.uid && allowed('recipes') ? btn(P('Edit', 'تعديل'), () => { rv = { mode: 'edit', id: cur.id }; recipe.photo = ''; recipe.photoRef = cur.photo || null; if (cur.photo) getMedia(cur.photo, IMG).then(d => { if (d && rv.id === cur.id && recipe.photoRef) { recipe.photo = d; repaint(); } }); repaint(); }) : null,
         btn(P('Remove this recipe', 'حذف هذا الطبق'), () => { dropItem(cur.uid, 'recipes', cur.id).then(() => { if (cur.photo) dropMedia(cur.photo); rv = { mode: 'list' }; repaint(); }, failed); }, 'danger')));
       return;
     }
+    if (rv.mode === 'edit' && !allowed('recipes')) rv = { mode: 'list' };
     if (rv.mode === 'edit') {
       const old = cur && cur.uid === FT.me.uid ? cur : null, key = 'r' + (old ? old.id : 'new');
       const title = el('input', { type: 'text', id: 'x-rt', k: key + 't', maxLength: 80, value: old ? clip(old.title, 80) : '' });
@@ -304,7 +317,8 @@ function openRecipes() {
         }, 'gilt'), btn(P('Cancel', 'إلغاء'), () => { rv = old ? { mode: 'view', id: old.id } : { mode: 'list' }; body.querySelectorAll('[data-k]').forEach(i => { i.value = ''; }); repaint(); })));
       return;
     }
-    box.append(el('div', { class: 'row' }, btn(P('Add a recipe', 'إضافة طبق'), () => { rv = { mode: 'edit', id: null }; recipe.photo = ''; recipe.photoRef = null; repaint(); }, 'gilt')));
+    if (allowed('recipes')) box.append(el('div', { class: 'row' }, btn(P('Add a recipe', 'إضافة طبق'), () => { rv = { mode: 'edit', id: null }; recipe.photo = ''; recipe.photoRef = null; repaint(); }, 'gilt')));
+    else box.append(adminOnly(['recipes', 'الأطباق']));
     if (!all.length) { box.append(el('p', { class: 'muted', text: P('No recipes yet. Add the dishes your family is known for.', 'لا توجد أطباق بعد. أضف الأطباق التي تشتهر بها عائلتك.') })); return; }
     const grid = el('div', { class: 'rec-list' });
     all.sort((a, b) => String(a.title).localeCompare(String(b.title))).forEach(r => grid.append(el('button', { class: 'btn', type: 'button', keep: true, onclick: () => { rv = { mode: 'view', id: r.id }; repaint(); } }, el('span', { dir: 'auto', text: clip(r.title, 80) }), el('small', { text: maker(r) || who(r.uid) }))));

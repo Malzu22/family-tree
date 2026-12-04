@@ -74,6 +74,18 @@ const D = {
   'Lock the whole tree: relatives can change only their own profile': 'قفل الشجرة كلها: يعدّل كل قريب ملفه فقط', 'Anyone with the link can look, without signing in': 'أي شخص لديه الرابط يستطيع المشاهدة دون تسجيل الدخول',
   'Name saved': 'حُفظ الاسم', 'Your name did not save. Try again.': 'لم يُحفظ اسمك. حاول مرة أخرى.', 'Make the family code at least 6 characters.': 'اجعل رمز العائلة 6 أحرف على الأقل.',
   'Family code saved': 'حُفظ رمز العائلة', 'The code did not save. Try again.': 'لم يُحفظ الرمز. حاول مرة أخرى.', 'That did not save. Try again.': 'لم يتم الحفظ. حاول مرة أخرى.',
+  /* the admin's control */
+  'New relatives wait for me to let them in': 'الأقارب الجدد ينتظرون حتى أسمح لهم بالدخول', 'Waiting to join': 'بانتظار الانضمام',
+  'What relatives can do': 'ما يستطيع الأقارب فعله',
+  'Anything switched off, only you can do. Relatives can still suggest a change for you to accept, and lock their own profile.': 'كل ما هو مُطفأ لا يفعله إلا أنت. يبقى بإمكان الأقارب اقتراح تعديل لتقبله، وقفل ملفاتهم.',
+  'Change their own profile and photo': 'تعديل ملفهم وصورتهم', 'Fix other people’s profiles and photos, unless locked': 'تصحيح ملفات وصور الآخرين ما لم تكن مقفلة',
+  'Add, move and remove people, and change the title, colors and timeline': 'إضافة الأشخاص ونقلهم وحذفهم، وتغيير العنوان والألوان وتاريخ العائلة',
+  'Post family news and comments': 'نشر أخبار العائلة والتعليقات', 'Add stories and voice recordings': 'إضافة الحكايات والتسجيلات الصوتية', 'Add recipes': 'إضافة الأطباق',
+  'Blocked': 'محظور', 'Let in': 'السماح بالدخول', 'Turn away': 'رفض', 'Block': 'حظر', 'Unblock': 'إلغاء الحظر', 'Tap again to block': 'اضغط مرة أخرى للحظر', 'Unblocked': 'أُلغي الحظر',
+  'Only the admin changes this profile. You can suggest a change.': 'المشرف وحده يعدّل هذا الملف. يمكنك اقتراح تعديل.',
+  'Only the admin changes it.': 'المشرف وحده يعدّله.', 'You can suggest a change.': 'يمكنك اقتراح تعديل.',
+  'Thank you. The admin will let you in soon. The family tree opens here as soon as they do.': 'شكرًا لك. سيسمح لك المشرف بالدخول قريبًا، وستُفتح شجرة العائلة هنا فور ذلك.',
+  'The admin has removed you from this family tree.': 'أزالك المشرف من شجرة العائلة هذه.', 'The admin then lets you in.': 'ثم يسمح لك المشرف بالدخول.',
   /* sign-in */
   'Family Tree': 'شجرة العائلة', 'Opening the family tree…': 'جارٍ فتح شجرة العائلة…', 'Continue with Google': 'المتابعة بحساب Google', 'or use email': 'أو استخدم البريد الإلكتروني',
   'Your name': 'اسمك', 'Email': 'البريد الإلكتروني', 'Password': 'كلمة المرور', 'Create a new account': 'إنشاء حساب جديد', 'I forgot my password': 'نسيت كلمة المرور',
@@ -123,6 +135,7 @@ const P = [
   [/^A link to reset your password is on its way to (.+)\.$/, m => 'أُرسل رابط إعادة تعيين كلمة المرور إلى ' + m[1] + '.'],
   [/^(\d+) of the photos could not be added\.$/, m => 'تعذّرت إضافة ' + m[1] + ' من الصور.'],
   [/^(.*?)(?:, )?profile: (.+)$/, m => (m[1] ? m[1] + '، ' : '') + 'الملف: ' + m[2]],
+  [/^(.*?)(?:, )?invited as (.+)$/, m => (m[1] ? m[1] + '، ' : '') + 'مدعو باسم ' + m[2]],
   [/^(.*?)(?:, )?no profile picked$/, m => (m[1] ? m[1] + '، ' : '') + 'لم يختر ملفًا'],
   [/^Print picture ready, (\d+) by (\d+) pixels$/, m => 'صورة الطباعة جاهزة، ' + m[1] + ' × ' + m[2]]
 ];

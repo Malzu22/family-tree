@@ -1,11 +1,13 @@
 rules_version = '2';
 
-// Family tree rules.
-//   config/site      who the admin is, and whether anyone with the link may look
+// Family tree rules. The admin decides most things; relatives get only what the admin switches on.
+//   config/site      the admin, who may look, whether new relatives wait to be let in, who is blocked,
+//                    and "perms": what relatives may do (own, others, shape, news, stories, recipes)
 //   config/secret    the family code (admin only)
-//   members/{uid}    one document per relative who joined with the family code
-//   meta/tree        the shape of the tree: who is linked to whom, title, colors, moments, the whole-tree lock
+//   members/{uid}    one document per relative; also holds their own news, comments, stories, recipes and suggestions
+//   meta/tree        the shape of the tree: who is linked to whom, title, colors, moments
 //   people/{id}      one profile per person, with its owner and its two locks
+//                    (people/m_{uid} is a hidden profile that gives each relative an album for their news and voice photos)
 //   photos/{id}      the frame photo of that person
 //   albums/{id}/items/{photo}   that person's extra photos
 service cloud.firestore {
@@ -14,19 +16,33 @@ service cloud.firestore {
     function uid() { return request.auth.uid; }
     function signedIn() { return request.auth != null; }
     function sitePath() { return /databases/$(database)/documents/config/site; }
-    function isAdmin() { return signedIn() && exists(sitePath()) && get(sitePath()).data.adminUid == uid(); }
-    function isMember() { return signedIn() && exists(/databases/$(database)/documents/members/$(uid())); }
-    function isPublic() { return exists(sitePath()) && get(sitePath()).data.get('publicView', false) == true; }
+    function site() { return get(sitePath()).data; }
+    function memberPath() { return /databases/$(database)/documents/members/$(uid()); }
+    function isAdmin() { return signedIn() && exists(sitePath()) && site().adminUid == uid(); }
+    function blocked() { return uid() in site().get('banned', []); }
+    // a member has joined, has been let in by the admin, and is not blocked
+    function isMember() {
+      return signedIn() && exists(memberPath()) && get(memberPath()).data.get('pending', false) != true && !blocked();
+    }
+    function isPublic() { return exists(sitePath()) && site().get('publicView', false) == true; }
     function canRead() { return isAdmin() || isMember() || isPublic(); }
     function treeLocked() { return get(/databases/$(database)/documents/meta/tree).data.get('locked', false) == true; }
     function personOf(pid) { return get(/databases/$(database)/documents/people/$(pid)).data; }
 
-    // A profile may be changed by the admin; by its owner unless the admin locked it;
-    // and by any member while it is not locked by its owner and the whole tree is not locked.
-    function mayEdit(p) {
+    // what the admin lets relatives do; a switch the admin never touched uses the default given here
+    function allows(k, d) { return site().get('perms', {}).get(k, d) == true; }
+    function shapeOk() { return allows('shape', false) && !treeLocked(); }
+    function othersOk() { return (allows('others', false) || allows('shape', false)) && !treeLocked(); }
+    function ownAlbum(pid) { return pid == 'm_' + uid(); }
+
+    function mayEdit(p, pid) {
       return isAdmin() || (isMember() && p.get('adminLock', false) != true
-        && (p.get('owner', null) == uid() || (p.get('selfLock', false) != true && !treeLocked())));
+        && ((p.get('owner', null) == uid() && (allows('own', true) || ownAlbum(pid)))
+            || (p.get('selfLock', false) != true && othersOk())));
     }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function ownerAfter() { return request.resource.data.get('owner', null); }
+    function ownerBefore() { return resource.data.get('owner', null); }
 
     match /config/site {
       allow read: if true;
@@ -40,51 +56,59 @@ service cloud.firestore {
 
     match /members/{member} {
       allow read: if isAdmin() || isMember() || (signedIn() && uid() == member);
+      // joining: the right family code, not blocked, and waiting for the admin unless the admin lets people straight in
       allow create: if signedIn() && uid() == member && (isAdmin()
-        || (request.resource.data.get('code', '').size() >= 4
-            && request.resource.data.get('code', '') == get(/databases/$(database)/documents/config/secret).data.code));
+        || (!blocked()
+            && request.resource.data.get('code', '').size() >= 4
+            && request.resource.data.get('code', '') == get(/databases/$(database)/documents/config/secret).data.code
+            && (request.resource.data.get('pending', false) == true || site().get('approve', true) != true)));
+      // a relative changes only their own words, and only the kinds the admin allows
       allow update: if isAdmin()
-        || (signedIn() && uid() == member && request.resource.data.get('code', '') == resource.data.get('code', ''));
+        || (signedIn() && uid() == member
+            && changed().hasOnly(['name', 'log', 'closed', 'suggest', 'posts', 'comments', 'stories', 'recipes'])
+            && (!changed().hasAny(['posts', 'comments']) || allows('news', true))
+            && (!changed().hasAny(['stories']) || allows('stories', true))
+            && (!changed().hasAny(['recipes']) || allows('recipes', true)));
       allow delete: if isAdmin() || (signedIn() && uid() == member);
     }
 
     match /meta/tree {
       allow read: if canRead();
       allow create: if isAdmin();
-      allow update: if isAdmin()
-        || (isMember() && resource.data.get('locked', false) != true && request.resource.data.get('locked', false) != true);
+      allow update: if isAdmin() || (isMember() && shapeOk() && request.resource.data.get('locked', false) != true);
     }
 
     match /people/{pid} {
       allow read: if canRead();
       allow create: if isAdmin()
-        || (isMember() && !treeLocked() && request.resource.data.get('adminLock', false) != true
-            && (request.resource.data.get('owner', null) == null || request.resource.data.get('owner', null) == uid()));
+        || (isMember() && request.resource.data.get('adminLock', false) != true
+            && ((shapeOk() && (ownerAfter() == null || ownerAfter() == uid()))
+                || (ownAlbum(pid) && ownerAfter() == uid())));
       allow update: if isAdmin()
-        || (mayEdit(resource.data)
-            // only the admin sets or clears the admin lock
-            && request.resource.data.get('adminLock', false) == resource.data.get('adminLock', false)
-            // a member may claim an unowned profile for themselves, or give up their own
-            && (request.resource.data.get('owner', null) == resource.data.get('owner', null)
-                || (resource.data.get('owner', null) == null && request.resource.data.get('owner', null) == uid())
-                || (resource.data.get('owner', null) == uid() && request.resource.data.get('owner', null) == null))
-            // only the owner sets or clears their own lock
-            && (request.resource.data.get('selfLock', false) == resource.data.get('selfLock', false)
-                || resource.data.get('owner', null) == uid()
-                || request.resource.data.get('owner', null) == uid()));
+        || (isMember() && resource.data.get('adminLock', false) != true
+            && (
+              // "This is me": take a profile nobody owns, changing nothing else
+              (ownerBefore() == null && ownerAfter() == uid() && changed().hasOnly(['owner']))
+              // the owner locks, unlocks or gives up their own profile
+              || (ownerBefore() == uid() && changed().hasOnly(['owner', 'selfLock']) && (ownerAfter() == uid() || ownerAfter() == null))
+              // any other change, by someone the admin allows to make it
+              || (mayEdit(resource.data, pid)
+                  && request.resource.data.get('adminLock', false) == resource.data.get('adminLock', false)
+                  && ownerAfter() == ownerBefore()
+                  && (request.resource.data.get('selfLock', false) == resource.data.get('selfLock', false) || ownerBefore() == uid()))));
       allow delete: if isAdmin()
-        || (isMember() && !treeLocked() && resource.data.get('adminLock', false) != true
-            && (resource.data.get('owner', null) == null || resource.data.get('owner', null) == uid()));
+        || (isMember() && resource.data.get('adminLock', false) != true
+            && ((shapeOk() && (ownerBefore() == null || ownerBefore() == uid())) || ownAlbum(pid)));
     }
 
     match /photos/{pid} {
       allow read: if canRead();
-      allow write: if isAdmin() || mayEdit(personOf(pid));
+      allow write: if isAdmin() || mayEdit(personOf(pid), pid);
     }
 
     match /albums/{pid}/items/{item} {
       allow read: if canRead();
-      allow write: if isAdmin() || mayEdit(personOf(pid));
+      allow write: if isAdmin() || mayEdit(personOf(pid), pid);
     }
   }
 }
