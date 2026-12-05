@@ -80,6 +80,7 @@ function drawView(id) {
   const acts = el('div', { class: 'pv-acts' }), inn = FT.isIn();
   if (FT.canEdit(id)) acts.append(big(P('Edit', 'تعديل'), () => FT.edit(), 'gilt'));
   else if (inn && !p.pet) acts.append(big(P('Suggest a change', 'اقترح تعديلًا'), () => X.openSuggest(id), 'gilt'));
+  if (inn && !FT.photoOk(id)) acts.append(big(P('Suggest a photo', 'اقترح صورة'), () => X.openPhotoSuggest(id)));
   if (inn && !p.owner && !p.adminLock && !p.pet && !mine) acts.append(big(P('This is me', 'هذا أنا'), () => $('claim').click()));
   if (inn) { const n = X.listAll('stories').filter(s => s.pid === id).length; acts.append(big(P('Stories and voices', 'حكايات وأصوات') + (n ? ' (' + LNG.num(n) + ')' : ''), () => X.openStories(id))); }
   if (!p.pet) acts.append(big(P('How are we related?', 'ما صلة القرابة؟'), () => X.openRelated(id)));
@@ -167,6 +168,8 @@ LNG.add({ 'Add family friend': 'إضافة صديق للعائلة', 'Add pet': 
   'Family tree started. Brothers and sisters already on the main tree moved here.': 'بدأت الشجرة. الإخوة والأخوات الذين كانوا في الشجرة الرئيسية انتقلوا إلى هنا.',
   'Family tree started. Add their names, then their brothers and sisters.': 'بدأت الشجرة. أضف الأسماء ثم الإخوة والأخوات.',
   'Only the admin can start a new family tree.': 'المشرف وحده يستطيع بدء شجرة جديدة.',
+  'Suggest a photo': 'اقترح صورة', 'Change their own profile': 'تعديل ملفهم', 'Fix other people’s profiles, unless locked': 'تصحيح ملفات الآخرين ما لم تكن مقفلة',
+  'Change profile pictures themselves (when off, they send you a photo to approve)': 'تغيير صور الملفات بأنفسهم (عند الإيقاف يرسلون لك صورة لتوافق عليها)',
   'Find someone': 'البحث عن شخص', 'Profile': 'الملف الشخصي', 'Tap a picture to see that person.': 'اضغط على أي صورة لرؤية ذلك الشخص.',
   'Show more under each picture: both names, nicknames, birthdays and places': 'إظهار المزيد تحت كل صورة: الاسمان واللقب وتاريخ ومكان الميلاد' });
 

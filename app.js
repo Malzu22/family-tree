@@ -112,9 +112,10 @@ function LocalBackend() {
       const was = old.owner || null, now = data.owner || null;
       if (!was && now === u && only(['owner'])) return true;
       if (was === u && only(['owner', 'selfLock']) && (now === u || now === null)) return true;
-      return edit(old, id) && !!data.adminLock === !!old.adminLock && now === was && (!!data.selfLock === !!old.selfLock || was === u);
+      return edit(old, id) && !!data.adminLock === !!old.adminLock && now === was && (!!data.selfLock === !!old.selfLock || was === u) && (pm('photos', false) || !any(['photoAt', 'fx', 'fy', 'z']));
     }
-    if (col === 'photos' || col === 'albums') return edit(D['people/' + id], id);
+    if (col === 'photos') return admin(u) || (pm('photos', false) && edit(D['people/' + id], id));
+    if (col === 'albums') return edit(D['people/' + id], id);
     return false;
   }
   const fire = () => setTimeout(() => Array.from(watchers).forEach(w => w()), 0);
@@ -158,7 +159,7 @@ function LocalBackend() {
 
 /* ---------- who may do what (the page only offers what the rules will accept) ---------- */
 /* what the admin lets relatives do; anything the admin has not set yet uses these (the same defaults as firestore.rules) */
-const PERM = { own: true, others: false, shape: false, news: true, stories: true, recipes: true };
+const PERM = { own: true, others: false, shape: false, news: true, stories: true, recipes: true, photos: false };
 const perm = k => { const q = site && site.perms; return q && typeof q[k] === 'boolean' ? q[k] : PERM[k]; };
 const needApproval = () => !(site && site.approve === false);
 const barred = () => !!(me && site && Array.isArray(site.banned) && site.banned.includes(me.uid));
@@ -169,6 +170,8 @@ const canRead = () => isIn() || role === 'viewer';
 const canShape = () => !!tree && !viewAll() && (role === 'admin' || (role === 'member' && perm('shape') && !tree.locked));
 const canEdit = id => { const p = tree && tree.people[id]; return !!p && (role === 'admin' || (role === 'member' && !p.adminLock
   && ((p.owner === me.uid && perm('own')) || (!p.selfLock && (perm('others') || perm('shape')) && !tree.locked)))); };
+/* the frame photo: the admin, or a relative who may edit this profile when the admin lets relatives change pictures */
+const photoOk = id => !!tree && !!tree.people[id] && (role === 'admin' || (canEdit(id) && perm('photos')));
 const canRemove = id => { const p = tree.people[id]; return role === 'admin' || (role === 'member' && perm('shape') && !tree.locked && !p.adminLock && (!p.owner || p.owner === me.uid)); };
 const myProfile = () => me && tree ? findKey(p => p.owner === me.uid) : null;
 const myName = () => (myMember && myMember.name) || (me && (me.name || me.email.split('@')[0])) || '';
@@ -319,7 +322,7 @@ function buildHits() {
   L.members.forEach(m => {
     const p = tree.people[m.id], off = m.px - m.x + 6, locked = p.adminLock || p.selfLock, mine = me && p.owner === me.uid;
     const b = mk(m.x - 6, m.y - 6, m.w + 12, m.h + 12, (canEdit(m.id) ? 'Edit ' : 'Open ') + label(p) + (locked ? ', locked' : ''), m.id);
-    if (!(photos[m.id] && photos[m.id].img) && canEdit(m.id)) badge(b, 'addp', off + m.pw - 44, m.ph - 38);
+    if (!(photos[m.id] && photos[m.id].img) && photoOk(m.id)) badge(b, 'addp', off + m.pw - 44, m.ph - 38);
     if (locked) badge(b, 'lockb', off + 14, 20, LOCK_SVG);
     if (mine) badge(b, 'youb', off + (locked ? 52 : 14), 22, '', 'You');
   });
@@ -527,21 +530,21 @@ const readPhoto = file => new Promise((yes, no) => {
   fr.readAsDataURL(file);
 });
 function setMain(id, data) {
-  if (!canEdit(id)) { deny(); return; }
+  if (!photoOk(id)) { deny(); return Promise.reject({ code: 'permission-denied' }); }
   const at = Date.now();
   Object.assign(tree.people[id], { fx: .5, fy: .3, z: 1, photoAt: at });
   setPhoto(id, data, at, true); status('Saving the photo…', false, true);
-  save([{ op: 'set', path: 'photos/' + id, data: { data, at } }]).then(() => { if (photos[id]) photos[id].pending = false; }, () => { delete photos[id]; if (tree) loadPhotos(); renderSoon(); updateCrop(); });
+  return save([{ op: 'set', path: 'photos/' + id, data: { data, at } }]).then(() => { if (photos[id]) photos[id].pending = false; }, e => { delete photos[id]; if (tree) loadPhotos(); renderSoon(); updateCrop(); throw e; });
 }
 function takeFile(file) {
   const id = selected;
   if (!file || !isPerson(id)) return;
-  if (!canEdit(id)) { deny(); return; }
+  if (!photoOk(id)) { deny(); return; }
   status('Adding the photo…', false, true);
-  readPhoto(file).then(d => setMain(id, d), e => status(e.message === 'read' ? 'That file could not be read. Try another photo.' : 'That file is not a photo this browser can open. Try a JPG or PNG.', true));
+  readPhoto(file).then(d => setMain(id, d).catch(() => {}), e => status(e.message === 'read' ? 'That file could not be read. Try another photo.' : 'That file is not a photo this browser can open. Try a JPG or PNG.', true));
 }
 function dropPhoto(id) {
-  if (!canEdit(id)) { deny(); return; }
+  if (!photoOk(id)) { deny(); return; }
   delete photos[id]; tree.people[id].photoAt = 0; renderSoon(); updateCrop();
   saveNow([{ op: 'del', path: 'photos/' + id }]);
 }
@@ -552,9 +555,10 @@ function cropBox() {
   return { fw, fh, dw: ph.img.naturalWidth * s, dh: ph.img.naturalHeight * s };
 }
 function updateCrop() {
-  const has = hasPhoto(), ok = isPerson(selected) && canEdit(selected), img = $('crop-img');
+  const has = hasPhoto(), ok = isPerson(selected) && photoOk(selected), img = $('crop-img');
   img.hidden = !has; $('crop-empty').hidden = has; $('photo-remove').hidden = !has || !ok; $('zoom-row').hidden = !has || !ok; $('crop-tip').hidden = !has || !ok;
   $('upload-text').textContent = has ? 'Replace photo' : 'Upload photo'; $('upload-text').hidden = !ok;
+  $('photo-suggest').hidden = ok || !isIn() || !isPerson(selected);
   if (!has) { img.removeAttribute('src'); return; }
   if (img.src !== photos[selected].data) img.src = photos[selected].data;
   const p = tree.people[selected], d = cropBox(); if (!d.fw) return;
@@ -570,7 +574,7 @@ function drawAlbum() {
   album.items.forEach((it, i) => {
     const b = document.createElement('button'), im = document.createElement('img');
     b.type = 'button'; b.className = 'thumb'; b.setAttribute('aria-label', 'Open photo ' + (i + 1)); im.alt = ''; im.src = it.data;
-    b.appendChild(im); b.onclick = () => { viewing = i; $('viewer-img').src = it.data; const ok = canEdit(album.id); $('v-use').hidden = $('v-del').hidden = !ok; $('viewer').showModal(); }; box.appendChild(b);
+    b.appendChild(im); b.onclick = () => { viewing = i; $('viewer-img').src = it.data; const ok = canEdit(album.id); $('v-del').hidden = !ok; $('v-use').hidden = !photoOk(album.id); $('viewer').showModal(); }; box.appendChild(b);
   });
   $('album-tip').textContent = album.loading ? 'Loading photos…' : album.items.length ? '' : 'None yet.';
 }
@@ -1582,9 +1586,9 @@ $('confirm-yes').onclick = () => removePerson(selected);
 $('f-file').addEventListener('change', e => { takeFile(e.target.files && e.target.files[0]); e.target.value = ''; });
 $('f-album').addEventListener('change', e => { addAlbum(e.target.files); e.target.value = ''; });
 $('photo-remove').onclick = () => dropPhoto(selected);
-$('f-zoom').addEventListener('input', () => { if (!hasPhoto() || !canEdit(selected)) return; tree.people[selected].z = clamp(+$('f-zoom').value || 1, 1, 3); updateCrop(); touch(); });
+$('f-zoom').addEventListener('input', () => { if (!hasPhoto() || !photoOk(selected)) return; tree.people[selected].z = clamp(+$('f-zoom').value || 1, 1, 3); updateCrop(); touch(); });
 const crop = $('crop');
-crop.addEventListener('pointerdown', e => { if (!hasPhoto() || !canEdit(selected)) return; const p = tree.people[selected]; drag = { x: e.clientX, y: e.clientY, fx: p.fx, fy: p.fy }; crop.setPointerCapture(e.pointerId); });
+crop.addEventListener('pointerdown', e => { if (!hasPhoto() || !photoOk(selected)) return; const p = tree.people[selected]; drag = { x: e.clientX, y: e.clientY, fx: p.fx, fy: p.fy }; crop.setPointerCapture(e.pointerId); });
 crop.addEventListener('pointermove', e => {
   if (!drag || !hasPhoto()) return; const p = tree.people[selected], d = cropBox();
   if (d.dw - d.fw > 1) p.fx = clamp(drag.fx - (e.clientX - drag.x) / (d.dw - d.fw), 0, 1);
@@ -1594,7 +1598,8 @@ crop.addEventListener('pointermove', e => {
 const endDrag = () => { if (drag) { drag = null; touch(); } };
 crop.addEventListener('pointerup', endDrag); crop.addEventListener('pointercancel', endDrag);
 $('v-close').onclick = () => $('viewer').close();
-$('v-use').onclick = () => { const it = album.items[viewing]; if (it && isPerson(album.id)) setMain(album.id, it.data); $('viewer').close(); };
+$('v-use').onclick = () => { const it = album.items[viewing]; if (it && isPerson(album.id)) setMain(album.id, it.data).catch(() => {}); $('viewer').close(); };
+$('photo-suggest').onclick = () => { if (isPerson(selected) && window.FTX && window.FTX.openPhotoSuggest) window.FTX.openPhotoSuggest(selected); };
 $('v-del').onclick = () => { dropAlbum(viewing); $('viewer').close(); };
 $('map-close').onclick = () => $('mapd').close();
 $('shot-close').onclick = () => $('shot').close();
@@ -1696,7 +1701,7 @@ window.FT = {
   get selected() { return selected; }, get secret() { return secret; }, get site() { return site; }, get layout() { return L; }, get geo() { return geo; },
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
   isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
-  get editing() { return editing; },
+  get editing() { return editing; }, photoOk, setMain,
   get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree,
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,

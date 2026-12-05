@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Family tree rules. The admin decides most things; relatives get only what the admin switches on.
 //   config/site      the admin, who may look, whether new relatives wait to be let in, who is blocked,
-//                    and "perms": what relatives may do (own, others, shape, news, stories, recipes)
+//                    and "perms": what relatives may do (own, others, shape, news, stories, recipes, photos)
 //   config/secret    the family code (admin only)
 //   members/{uid}    one document per relative; also holds their own news, comments, stories, recipes and suggestions
 //   meta/tree        the shape of the main tree: who is linked to whom, title, colors, moments
@@ -35,6 +35,8 @@ service cloud.firestore {
     function shapeOk() { return allows('shape', false) && !treeLocked(); }
     function othersOk() { return (allows('others', false) || allows('shape', false)) && !treeLocked(); }
     function ownAlbum(pid) { return pid == 'm_' + uid(); }
+    // profile pictures are the admin's unless the admin lets relatives change them; otherwise relatives send a photo to approve
+    function photosOk() { return allows('photos', false); }
 
     function mayEdit(p, pid) {
       return isAdmin() || (isMember() && p.get('adminLock', false) != true
@@ -98,7 +100,8 @@ service cloud.firestore {
               || (mayEdit(resource.data, pid)
                   && request.resource.data.get('adminLock', false) == resource.data.get('adminLock', false)
                   && ownerAfter() == ownerBefore()
-                  && (request.resource.data.get('selfLock', false) == resource.data.get('selfLock', false) || ownerBefore() == uid()))));
+                  && (request.resource.data.get('selfLock', false) == resource.data.get('selfLock', false) || ownerBefore() == uid())
+                  && (photosOk() || !changed().hasAny(['photoAt', 'fx', 'fy', 'z'])))));
       allow delete: if isAdmin()
         || (isMember() && resource.data.get('adminLock', false) != true
             && ((shapeOk() && (ownerBefore() == null || ownerBefore() == uid())) || ownAlbum(pid)));
@@ -106,7 +109,7 @@ service cloud.firestore {
 
     match /photos/{pid} {
       allow read: if canRead();
-      allow write: if isAdmin() || mayEdit(personOf(pid), pid);
+      allow write: if isAdmin() || (photosOk() && mayEdit(personOf(pid), pid));
     }
 
     match /albums/{pid}/items/{item} {

@@ -330,8 +330,15 @@ function openRecipes() {
 const FIELDS = [['name', 'Name', 'الاسم', 60], ['ar', 'Name in Arabic', 'الاسم بالعربية', 60], ['nick', 'Nickname', 'اللقب', 40], ['role', 'Relation', 'صلة القرابة', 40], ['born', 'Birthday', 'تاريخ الميلاد', 10], ['place', 'Birthplace', 'مكان الميلاد', 50], ['city', 'Lives in', 'يقيم في', 50], ['note', 'Note', 'ملاحظة', 240]];
 const fieldName = f => { const x = FIELDS.find(k => k[0] === f); return x ? P(x[1], x[2]) : f; };
 const closedIds = () => { const s = new Set(); Object.keys(FT.members).forEach(u => (Array.isArray(FT.members[u].closed) ? FT.members[u].closed : []).forEach(i => s.add(i))); return s; };
-const live = (s, closed) => { const p = has(s.pid) ? FT.tree.people[s.pid] : null, f = FIELDS.find(k => k[0] === s.f); return !!p && !!f && typeof s.v === 'string' && !closed.has(s.id) && String(p[s.f]) !== s.v; };
-function pending() { if (!FT.isIn() || !FT.tree) return []; const c = closedIds(), me = FT.me.uid; return listAll('suggest').filter(s => live(s, c) && s.uid !== me && (FT.isAdmin() || FT.tree.people[s.pid].owner === me)); }
+/* a suggestion stays until it is settled; a person on another family tree still counts, so switching trees never loses one */
+const someone = pid => (has(pid) ? FT.tree.people[pid] : null) || (typeof pid === 'string' && FT.rawPeople[pid]) || null;
+const live = (s, closed) => {
+  const p = someone(s.pid); if (!p || typeof s.v !== 'string' || closed.has(s.id)) return false;
+  if (s.f === 'photo') return /^[^/]+\/[^/]+$/.test(s.v);
+  const f = FIELDS.find(k => k[0] === s.f); return !!f && String(p[s.f]) !== s.v;
+};
+/* photos go to the admin only; other corrections also to the profile's owner */
+function pending() { if (!FT.isIn() || !FT.tree) return []; const c = closedIds(), me = FT.me.uid; return listAll('suggest').filter(s => live(s, c) && has(s.pid) && s.uid !== me && (FT.isAdmin() || (s.f !== 'photo' && FT.tree.people[s.pid].owner === me))); }
 let tidying = false;
 function tidySuggestions() {
   if (tidying || !FT.isIn() || !FT.tree) return;
@@ -360,7 +367,41 @@ function openSuggest(id) {
       }, 'gilt')));
   });
 }
+/* a relative sends a picture for a profile; the admin puts it in the frame with one tap */
+const sugPhoto = { photo: '', photoRef: null };
+function openPhotoSuggest(id) {
+  sugPhoto.photo = ''; sugPhoto.photoRef = null;
+  show(() => P('Suggest a photo', 'اقترح صورة'), box => {
+    const p = FT.tree && FT.tree.people[id]; if (!p) { dlg.close(); return; }
+    if (needMember(box)) return;
+    const note = el('input', { type: 'text', id: 'x-pn', k: 'pn', maxLength: 140 });
+    box.append(el('p', { text: P('Pick a photo for this profile. The admin will see it and can put it in the frame with one tap.', 'اختر صورة لهذا الملف. سيراها المشرف ويمكنه وضعها في الإطار بضغطة واحدة.') }),
+      el('p', { class: 'bigline', keep: true, dir: 'auto', text: FT.label(p) }),
+      el('div', { class: 'row' }, photoPicker(sugPhoto)),
+      field(P('A note, if you like', 'ملاحظة إن أردت'), note),
+      el('div', { class: 'row' }, btn(P('Send the photo', 'إرسال الصورة'), async () => {
+        if (!sugPhoto.photo) { say(P('Pick a photo first.', 'اختر صورة أولًا.'), true); return; }
+        try {
+          say(P('Sending…', 'جارٍ الإرسال…'));
+          const ref = await putMedia('photo', sugPhoto.photo);
+          await addMine('suggest', { id: FT.newId(), pid: id, f: 'photo', v: ref, note: note.value.trim().slice(0, 140), at: Date.now() }, 30);
+          sugPhoto.photo = ''; note.value = ''; repaint(); say(P('Sent. The admin will see it.', 'تم الإرسال. سيراها المشرف.'));
+        } catch (e) { failed(e); }
+      }, 'gilt')));
+  });
+}
+function settlePhoto(s, accept) {
+  if (!FT.isAdmin()) return;
+  const finish = () => { dropMedia(s.v); return dropItem(s.uid, 'suggest', s.id); };
+  if (!accept) { finish().catch(failed); return; }
+  say(P('Putting the photo in the frame…', 'جارٍ وضع الصورة في الإطار…'));
+  getMedia(s.v, IMG).then(d => {
+    if (!d) { say(P('That photo could not be loaded. Decline it and ask them to send it again.', 'تعذّر تحميل الصورة. ارفضها واطلب إرسالها مرة أخرى.'), true); return; }
+    return FT.setMain(s.pid, d).then(finish).then(() => say(P('Done. The new photo is in the frame.', 'تم. الصورة الجديدة في الإطار.')));
+  }).catch(failed);
+}
 function settle(s, accept) {
+  if (s.f === 'photo') { settlePhoto(s, accept); return; }
   const done = () => (FT.isAdmin() ? dropItem(s.uid, 'suggest', s.id) : write(FT.me.uid, 'closed', arr(FT.me.uid, 'closed').concat([s.id]).slice(-200))).catch(failed);
   if (accept) {
     const spec = FIELDS.find(k => k[0] === s.f), val = clip(s.v, spec[3]);
@@ -377,6 +418,17 @@ function openSuggestions() {
     if (!list.length) { box.append(el('p', { class: 'muted', text: P('Nothing is waiting.', 'لا يوجد شيء بالانتظار.') })); return; }
     list.forEach(s => {
       const p = FT.tree.people[s.pid];
+      if (s.f === 'photo') {
+        const now = FT.photos[s.pid] && FT.photos[s.pid].data;
+        box.append(el('div', { class: 'card' }, el('div', { class: 'who' }, el('b', { keep: true, text: who(s.uid) }), el('span', { class: 'muted', text: when(s.at) })),
+          el('p', { keep: true, dir: 'auto', text: FT.label(p) + ' · ' + P('New photo', 'صورة جديدة') }),
+          el('div', { class: 'ph-compare' },
+            el('figure', {}, now ? el('img', { class: 'pic', src: now, alt: '' }) : el('div', { class: 'pic none', text: P('No photo yet', 'لا توجد صورة بعد') }), el('figcaption', { text: P('Now', 'الآن') })),
+            el('figure', {}, picture(s.v), el('figcaption', { text: P('Suggested', 'المقترحة') }))),
+          s.note ? el('p', { class: 'muted', keep: true, dir: 'auto', text: clip(s.note, 140) }) : null,
+          el('div', { class: 'row' }, btn(P('Use this photo', 'استخدم هذه الصورة'), () => settle(s, true), 'gilt'), btn(P('Decline', 'رفض'), () => settle(s, false)))));
+        return;
+      }
       box.append(el('div', { class: 'card' }, el('div', { class: 'who' }, el('b', { keep: true, text: who(s.uid) }), el('span', { class: 'muted', text: when(s.at) })),
         el('p', { keep: true, dir: 'auto', text: FT.label(p) + ' · ' + fieldName(s.f) }),
         el('p', { class: 'muted', keep: true, dir: 'auto', text: P('Now: ', 'الآن: ') + (s.f === 'born' ? FT.showDate(p.born) : p[s.f]) }),
@@ -479,7 +531,7 @@ function titleExtras() {
   inp.disabled = !FT.canShape();
 }
 
-window.FTX = { el, btn, field, opt, P, show, say, repaint, people, who, when, dlg, onClose: null, openRelated, openStories, listAll, openSuggest, openInvite };
+window.FTX = { el, btn, field, opt, P, show, say, repaint, people, who, when, dlg, onClose: null, openRelated, openStories, listAll, openSuggest, openInvite, openPhotoSuggest };
 FT.on('panel', id => { if (id === '#more') menu(); else if (id === '#title') titleExtras(); personExtras(id); showSign(); });
 FT.on('ui', () => { followInvite(); decorate(); tidySuggestions(); if ($('g-more') && !$('g-more').hidden) menu(); repaint(); });
 FT.on('lang', () => { stopsFor = null; if (FT.selected) FT.fillPanel(); repaint(); });
