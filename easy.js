@@ -92,11 +92,11 @@ function drawView(id) {
   /* what you can do from here, biggest first */
   const acts = el('div', { class: 'pv-acts' }), inn = FT.isIn();
   if (FT.canEdit(id)) acts.append(big(P('Edit', 'تعديل'), () => FT.edit(), 'gilt'));
+  else if (inn && !p.pet) acts.append(big(P('Suggest a change', 'اقترح تعديلًا'), () => X.openSuggest(id), 'gilt'));
   if (!FT.canShape() && FT.canFamily(id)) {
     const FAM = { spouse: ['Add my husband or wife', 'أضف زوجي أو زوجتي'], child: ['Add a son or daughter', 'أضف ابنًا أو ابنة'], pet: ['Add a pet', 'أضف حيوانًا أليفًا'] };
     FT.addKinds(id).forEach(k => { if (FAM[k]) acts.append(big(P(FAM[k][0], FAM[k][1]), () => FT.addPerson(k, id))); });
   }
-  else if (inn && !p.pet) acts.append(big(P('Suggest a change', 'اقترح تعديلًا'), () => X.openSuggest(id), 'gilt'));
   if (inn && !FT.photoOk(id)) acts.append(big(P('Suggest a photo', 'اقترح صورة'), () => X.openPhotoSuggest(id)));
   if (inn && !p.owner && !p.adminLock && !p.pet && !mine) acts.append(big(P('This is me', 'هذا أنا'), () => $('claim').click()));
   if (inn) { const n = X.listAll('stories').filter(s => s.pid === id).length; acts.append(big(P('Stories and voices', 'حكايات وأصوات') + (n ? ' (' + LNG.num(n) + ')' : ''), () => X.openStories(id))); }
@@ -106,7 +106,7 @@ function drawView(id) {
   if (ck && T.people[ck] && FT.dp(T.people[ck].wed).m && !T.people[ck].dead && !(other2 && other2.dead)) acts.append(big(P('Anniversary card', 'بطاقة ذكرى الزواج'), () => X.card('wedding', ck)));
   if (FT.isAdmin() && !p.owner && !p.pet && FT.secret && FT.secret.code) acts.append(big(P('Invite link', 'رابط دعوة'), () => X.openInvite(id)));
   FT.treeList().filter(t => t.id !== FT.treeId && t.has(id)).reverse().forEach(t => acts.prepend(big(P('Open the ' + t.title + ' tree', 'افتح شجرة ' + (t.titleAr || t.title)), () => FT.showTree(t.id))));
-  if (!FT.viewAll() && FT.canShape() && p.isPartner && !p.pet && !FT.treeList().some(t => t.anchor === id)) {
+  if (FT.canShape() && FT.canStartTree(id)) {
     const fn = (p.name.trim().split(/\s+/)[0] || main), fa = (p.ar.trim().split(/\s+/)[0] || main);
     acts.append(big(P('Start ' + fn + '’s family tree', 'ابدأ شجرة عائلة ' + fa), () => FT.startTree(id)));
   }
@@ -151,7 +151,8 @@ FT.quickTap = id => {
   const m2 = p.partner2 && FT.tree.people[p.partner2], n2 = m2 ? ((LNG.ar ? m2.ar.trim() || m2.name.trim() : m2.name.trim()).split(/\s+/)[0] || FT.label(m2)) : '';
   FT.addKinds(id).forEach(k => qp.append(chip(P(QUICK[k][0], QUICK[k][1]) + (k === 'child2' ? ' ' + n2 : ''), () => FT.addPerson(k, id), 'add')));
   const own = FT.treeOfAnchor(id);
-  if (!FT.viewAll() && p.isPartner && !p.pet) qp.append(own ? chip(P('Open their family tree', 'افتح شجرة عائلته'), () => FT.showTree(own), 'tree') : chip(P('Their family tree', 'شجرة عائلته'), () => FT.startTree(id), 'tree'));
+  if (own && own !== FT.treeId) qp.append(chip(P('Open their family tree', 'افتح شجرة عائلته'), () => FT.showTree(own), 'tree'));
+  else if (FT.canStartTree(id)) qp.append(chip(P('Their family tree', 'شجرة عائلته'), () => FT.startTree(id), 'tree'));
   if (FT.canEdit(id)) qp.append(chip(P('Edit', 'تعديل'), () => { FT.openPanel(id); FT.edit(); }, 'edit'));
   qp.hidden = false; placeQuick();
   const first = qp.querySelector('.qchip'); if (first && document.activeElement && document.activeElement.classList.contains('hit')) first.focus({ preventScroll: true });

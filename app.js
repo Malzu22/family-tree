@@ -1971,7 +1971,9 @@ window.FT = {
   get selected() { return selected; }, get secret() { return secret; }, get site() { return site; }, get layout() { return L; }, get geo() { return geo; },
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
   isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
-  get editing() { return editing; }, get metas() { return rMetas || {}; }, photoOk, setMain, canFamily, treeOfAnchor, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
+  get editing() { return editing; }, get metas() { return rMetas || {}; }, photoOk, setMain, canFamily, treeOfAnchor,
+  /* someone whose own family tree makes sense: married in, not shown here only as part of another tree's household, and not the main tree's own family */
+  canStartTree: id => { const p = tree && tree.people[id]; return !!p && p.isPartner && !p.pet && !viewAll() && !(mirrorOn && mirrored.has(id)) && !(rMetas && rMetas.tree && rMetas.tree.rootId === id) && !treeOfAnchor(id); }, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
   get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree,
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,
