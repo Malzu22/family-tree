@@ -1569,7 +1569,8 @@ function addKinds(id) {
   if (mirrorOn && mirrored.has(id)) return [];
   const kind = kindOf(id), upish = kind === 'up' || kind === 'upPartner', anchor = mirrorOn && tree.anchor === id, out = [];
   if (!upish && kind !== 'partner2') out.push('sibling');
-  if ((kind === 'root' || kind === 'rootPartner') && p.up && tree.people[p.up]) out.push('halfsib');
+  /* only the main family's own side: anyone who married in has their brothers and sisters on their own family tree */
+  if (kind === 'root' && p.up && tree.people[p.up]) out.push('halfsib');
   if (!upish && !p.pet && !anchor) out.push('child');
   if (!p.isPartner && !p.partner && !p.pet && !anchor) out.push('spouse');
   if ((kind === 'root' || kind === 'rootPartner') && !p.up) out.push('parents');
