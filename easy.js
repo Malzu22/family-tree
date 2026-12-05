@@ -13,6 +13,13 @@ const fullDate = q => {
   const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   return (q.m ? M[q.m - 1] + (q.d ? ' ' + q.d : '') : '') + (q.y ? (q.m ? (q.d ? ', ' : ' ') : '') + q.y : '');
 };
+/* age on a given day (the day someone passed away) */
+function ageAt(q, d) {
+  if (!q.y || !d.y) return 0;
+  let a = d.y - q.y;
+  if (q.m && d.m && (d.m < q.m || (d.m === q.m && q.d && d.d && d.d < q.d))) a--;
+  return a > 0 && a < 125 ? a : 0;
+}
 function ageOf(q) {
   if (!q.y) return 0;
   const t = new Date(); let a = t.getFullYear() - q.y;
@@ -38,6 +45,7 @@ function drawView(id) {
   const ph = FT.photos[id], frame = el('div', { class: 'pv-photo' });
   if (ph && ph.data) frame.append(el('img', { src: ph.data, alt: '', style: 'object-position:' + Math.round((p.fx == null ? .5 : p.fx) * 100) + '% ' + Math.round((p.fy == null ? .3 : p.fy) * 100) + '%' }));
   else frame.append(el('span', { class: 'pv-mono', keep: true, text: (main.trim().charAt(0) || '?').toUpperCase() }));
+  if (p.dead) { frame.classList.add('pv-mourn'); frame.append(el('span', { class: 'pv-band', 'aria-hidden': 'true' })); }
 
   /* who they are to you */
   let rel = '';
@@ -58,16 +66,21 @@ function drawView(id) {
     el('h3', { class: 'pv-name', keep: true, dir: 'auto', text: main }),
     other ? el('p', { class: 'pv-other', keep: true, dir: 'auto', text: other }) : null,
     p.nick.trim() ? el('p', { class: 'pv-nick', keep: true, dir: 'auto', text: /[؀-ۿ]/.test(p.nick) ? '«' + p.nick.trim() + '»' : '“' + p.nick.trim() + '”' }) : null,
-    rel ? el('p', { class: 'pv-rel', keep: true, text: rel }) : null);
+    rel ? el('p', { class: 'pv-rel', keep: true, text: rel }) : null,
+    p.dead ? el('p', { class: 'pv-memory', keep: true, text: AR ? (p.pet ? 'في الذاكرة' : p.g === 'f' ? 'رحمها الله' : 'رحمه الله') : 'In loving memory' }) : null);
 
   /* the facts */
-  const q = FT.dp(p.born), age = ageOf(q), z = p.pet ? null : LNG.zodiac(q.m, q.d);
+  const q = FT.dp(p.born), age = p.dead ? 0 : ageOf(q), z = p.pet ? null : LNG.zodiac(q.m, q.d);
   const born = (q.m || q.y) ? fullDate(q) + (age ? (AR ? ' · العمر ' + LNG.num(age) : ' · ' + age + ' years old') : '') : '';
+  /* when they passed away, and how old they were */
+  const dq = FT.dp(p.died), lived = p.dead ? ageAt(q, dq) : 0;
+  const died = !p.dead ? '' : (dq.m || dq.y) ? fullDate(dq) + (lived ? (AR ? ' · عن عمر ' + LNG.num(lived) : ' · aged ' + lived) : '') : P('Yes', 'نعم');
   const mate = g.sp[id], mateP = mate && T.people[mate], wedQ = mateP ? FT.dp((mateP.isPartner ? mateP : p).wed) : {};
   const kids = Object.keys(T.people).filter(k => (g.par[k] || []).includes(id));
   const parents = (g.par[id] || []).filter(k => k[0] !== '~' && T.people[k]);
   const facts = el('div', { class: 'pv-facts' },
     row(P('Birthday', 'تاريخ الميلاد'), born),
+    row(P('Passed away', 'تاريخ الوفاة'), died),
     z ? el('div', { class: 'pv-row pv-zrow' }, el('div', { class: 'pv-lab', text: P('Zodiac sign', 'البرج') }), el('div', { class: 'pv-val pv-z' }, LNG.signImg(z, 'pv-zimg'), el('span', { text: LNG.signName(z) }))) : null,
     row(P('Born in', 'مكان الميلاد'), LNG.place(p.place.trim())),
     row(P('Lives in', 'يقيم في'), LNG.place(p.city.trim())),
@@ -84,8 +97,9 @@ function drawView(id) {
   if (inn && !p.owner && !p.adminLock && !p.pet && !mine) acts.append(big(P('This is me', 'هذا أنا'), () => $('claim').click()));
   if (inn) { const n = X.listAll('stories').filter(s => s.pid === id).length; acts.append(big(P('Stories and voices', 'حكايات وأصوات') + (n ? ' (' + LNG.num(n) + ')' : ''), () => X.openStories(id))); }
   if (!p.pet) acts.append(big(P('How are we related?', 'ما صلة القرابة؟'), () => X.openRelated(id)));
-  if (q.m && q.d && !p.pet) acts.append(big(P('Birthday card', 'بطاقة عيد ميلاد'), () => X.card('birthday', id)));
-  const ck = FT.coupleKey(id); if (ck && T.people[ck] && FT.dp(T.people[ck].wed).m) acts.append(big(P('Anniversary card', 'بطاقة ذكرى الزواج'), () => X.card('wedding', ck)));
+  if (q.m && q.d && !p.pet && !p.dead) acts.append(big(P('Birthday card', 'بطاقة عيد ميلاد'), () => X.card('birthday', id)));
+  const ck = FT.coupleKey(id), other2 = ck && (T.people[ck].isPartner ? T.people[FT.primaryOf(ck)] : null);
+  if (ck && T.people[ck] && FT.dp(T.people[ck].wed).m && !T.people[ck].dead && !(other2 && other2.dead)) acts.append(big(P('Anniversary card', 'بطاقة ذكرى الزواج'), () => X.card('wedding', ck)));
   if (FT.isAdmin() && !p.owner && !p.pet && FT.secret && FT.secret.code) acts.append(big(P('Invite link', 'رابط دعوة'), () => X.openInvite(id)));
   FT.treeList().filter(t => t.id !== FT.treeId && t.has(id)).reverse().forEach(t => acts.prepend(big(P('Open the ' + t.title + ' tree', 'افتح شجرة ' + (t.titleAr || t.title)), () => FT.showTree(t.id))));
   if (!FT.viewAll() && FT.canShape() && p.isPartner && !p.pet && !FT.treeList().some(t => t.anchor === id)) {
@@ -170,6 +184,7 @@ LNG.add({ 'Add family friend': 'إضافة صديق للعائلة', 'Add pet': 
   'Only the admin can start a new family tree.': 'المشرف وحده يستطيع بدء شجرة جديدة.',
   'Suggest a photo': 'اقترح صورة', 'Change their own profile': 'تعديل ملفهم', 'Fix other people’s profiles, unless locked': 'تصحيح ملفات الآخرين ما لم تكن مقفلة',
   'Change profile pictures themselves (when off, they send you a photo to approve)': 'تغيير صور الملفات بأنفسهم (عند الإيقاف يرسلون لك صورة لتوافق عليها)',
+  'Passed away': 'متوفّى', 'Date they passed away': 'تاريخ الوفاة', 'In loving memory': 'رحمه الله',
   'Find someone': 'البحث عن شخص', 'Profile': 'الملف الشخصي', 'Tap a picture to see that person.': 'اضغط على أي صورة لرؤية ذلك الشخص.',
   'Show more under each picture: both names, nicknames, birthdays and places': 'إظهار المزيد تحت كل صورة: الاسمان واللقب وتاريخ ومكان الميلاد' });
 

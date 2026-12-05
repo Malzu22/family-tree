@@ -101,9 +101,9 @@ function today() {
   const d = new Date(), key = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(), ev = [];
   if (FT.tree && FT.canRead() && hiddenDay !== key) Object.keys(FT.tree.people).forEach(id => {
     const p = FT.tree.people[id], q = FT.dp(p.born), w = FT.dp(p.wed);
-    if (!p.pet && q.m === d.getMonth() + 1 && q.d === d.getDate()) ev.push({ kind: 'birthday', id, text: P('Today is ' + FT.label(p) + '’s birthday.', 'اليوم عيد ميلاد ' + FT.label(p) + '.') });
+    if (!p.pet && !p.dead && q.m === d.getMonth() + 1 && q.d === d.getDate()) ev.push({ kind: 'birthday', id, text: P('Today is ' + FT.label(p) + '’s birthday.', 'اليوم عيد ميلاد ' + FT.label(p) + '.') });
     const a = p.isPartner ? FT.primaryOf(id) : null;
-    if (a && w.m === d.getMonth() + 1 && w.d === d.getDate()) ev.push({ kind: 'wedding', id, text: P('Today is the anniversary of ' + FT.label(FT.tree.people[a]) + ' and ' + FT.label(p) + '.', 'اليوم ذكرى زواج ' + FT.label(FT.tree.people[a]) + ' و' + FT.label(p) + '.') });
+    if (a && !p.dead && !(FT.tree.people[a] && FT.tree.people[a].dead) && w.m === d.getMonth() + 1 && w.d === d.getDate()) ev.push({ kind: 'wedding', id, text: P('Today is the anniversary of ' + FT.label(FT.tree.people[a]) + ' and ' + FT.label(p) + '.', 'اليوم ذكرى زواج ' + FT.label(FT.tree.people[a]) + ' و' + FT.label(p) + '.') });
   });
   const sig = key + LNG.lang + ev.map(e => e.kind + e.id + e.text).join('|');
   if (bar.dataset.sig === sig) return; bar.dataset.sig = sig; bar.textContent = ''; bar.hidden = !ev.length;

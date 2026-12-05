@@ -35,7 +35,7 @@ let lastBox = '', album = { id: null, items: [], loading: false }, viewing = -1,
 let be = null, me = null, site, myMember, members = {}, secret = null, role = 'loading', wantGate = false, newAccount = false;
 let rMeta, rPeople, base = null, shotUrl = '', nameTimer = 0, waitTimer = 0, waited = false, settingUp = false;
 const subs = {}, fetching = {};
-const PROFILE = ['name', 'ar', 'nick', 'role', 'born', 'place', 'city', 'note', 'wed', 'pet', 'fx', 'fy', 'z', 'photoAt', 'owner', 'selfLock', 'adminLock', 'g', 'stops', 'friend'];
+const PROFILE = ['name', 'ar', 'nick', 'role', 'born', 'place', 'city', 'note', 'wed', 'pet', 'fx', 'fy', 'z', 'photoAt', 'owner', 'selfLock', 'adminLock', 'g', 'stops', 'friend', 'dead', 'died'];
 
 /* ---------- where the data lives ----------
    Both backends speak the same small language: watch a document or a collection, commit a batch of writes,
@@ -610,10 +610,17 @@ function dropAlbum(i) {
 const str = (v, n) => typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').slice(0, n) : '';
 const num = (v, d, a, b) => typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : d;
 const ids = v => Array.isArray(v) ? v.filter(k => typeof k === 'string').slice(0, 40) : [];
+/* "1950 – 2020" for someone who has passed away; without years, a few words of remembrance */
+function lifeYears(p) { const a = dp(p.born).y, b = dp(p.died).y; return a && b ? LNG.num(a) + ' – ' + LNG.num(b) : b ? (LNG.ar ? 'توفي ' : 'd. ') + LNG.num(b) : ''; }
+function memorial(p) {
+  const y = lifeYears(p);
+  if (LNG.ar) return (p.pet ? '' : (p.g === 'f' ? 'رحمها الله' : 'رحمه الله')) + (y ? (p.pet ? '' : ' · ') + y : '');
+  return y || 'In loving memory';
+}
 const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s !== '0000-00-00' ? s : '';
 const dp = s => okDate(s) ? { y: +s.slice(0, 4), m: clamp(+s.slice(5, 7), 0, 12), d: clamp(+s.slice(8, 10), 0, 31) } : { y: 0, m: 0, d: 0 };
 const showDate = s => { const q = dp(s); if (LNG.ar) return LNG.date(q); const md = q.m ? MON[q.m - 1] + (q.d ? ' ' + q.d : '') : ''; return md + (q.y ? (md ? (q.d ? ', ' : ' ') : '') + q.y : ''); };
-const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [], friend: false }, extra);
+const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [], friend: false, dead: false, died: '' }, extra);
 const newId = () => 'p' + Math.random().toString(36).slice(2, 10);
 const label = p => (LNG.ar && p.ar.trim()) || p.name.trim() || p.role.trim() || 'this person';
 const findKey = fn => Object.keys(tree.people).find(k => fn(tree.people[k])) || null;
@@ -653,7 +660,7 @@ function sanitize(d) {
       partner: typeof p.partner === 'string' ? p.partner : null, up: typeof p.up === 'string' ? p.up : null,
       kids: ids(p.kids), sibs: ids(p.sibs), fx: num(p.fx, .5, 0, 1), fy: num(p.fy, .3, 0, 1), z: num(p.z, 1, 1, 3),
       photoAt: num(p.photoAt, 0, 0, 9e15), owner: typeof p.owner === 'string' && p.owner ? p.owner.slice(0, 128) : null, selfLock: !!p.selfLock, adminLock: !!p.adminLock,
-      g: p.g === 'm' || p.g === 'f' ? p.g : '', friend: !!p.friend,
+      g: p.g === 'm' || p.g === 'f' ? p.g : '', friend: !!p.friend, died: okDate(p.died), dead: !!p.dead || !!okDate(p.died),
       stops: (Array.isArray(p.stops) ? p.stops : []).map(x => x && typeof x === 'object' ? { p: str(x.p, 50), y: num(x.y, 0, 0, 2200) } : null).filter(x => x && x.p.trim()).slice(0, 10)
     };
   }
@@ -728,6 +735,7 @@ function measure(id) {
   const nk = p.nick.trim();
   if (nk && tree.busy) pre.push(mk(/[\u0600-\u06ff]/.test(nk) ? '«' + nk + '»' : '“' + nk + '”', feat ? 18 : 16, true, 'ghost'));
   if (name && role) post.push(mk(role, feat ? 19 : 17, true, 'role'));
+  if (p.dead) post.push(mk(memorial(p), 15, false, 'ghost'));
   if (tree.busy) {
     const b = showDate(p.born), pl = p.place.trim(), bq = dp(p.born), sign = p.pet ? null : LNG.zodiac(bq.m, bq.d);
     if (b || pl) post.push(mk(LNG.born(b, pl, sign), 15, false, 'ghost'));
@@ -956,6 +964,7 @@ function member(c, m) {
   portrait(c, m, p, x + b, y + b, w - 2 * b, h - 2 * b);
   c.fillStyle = leaf(c); brushFrame(c, x, y, w, h, b, rnd);
   c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 1; c.strokeRect(x + b - .5, y + b - .5, w - 2 * b + 1, h - 2 * b + 1);
+  if (p.dead) mourning(c, x, y, w, h);
 
   c.textAlign = 'center'; c.textBaseline = 'top';
   if (m.feat) {
@@ -978,6 +987,24 @@ function member(c, m) {
   ty = textRows(c, m.pre, m.cx, ty);
   const rw = Math.min(m.w, widest + 30); c.fillStyle = leaf(c); c.globalAlpha = .85; brush(c, m.cx - rw / 2, ty + 4, m.cx + rw / 2, ty + 4, 2.6, rnd); c.globalAlpha = 1;
   textRows(c, m.post, m.cx, ty + 12);
+}
+/* a black satin band across the top corner of the frame, edged in gold, for someone who has passed away */
+function mourning(c, x, y, w, h) {
+  const m = Math.min(w, h), a1 = m * .19, t = m * .13, a2 = a1 + t * Math.SQRT2, R = x + w;
+  c.save();
+  c.beginPath(); c.rect(x - 1, y - 1, w + 2, h + 2); c.clip();
+  const band = new Path2D(); band.moveTo(R - a2, y - 2); band.lineTo(R - a1, y - 2); band.lineTo(R + 2, y + a1 + 2); band.lineTo(R + 2, y + a2 + 2); band.closePath();
+  /* satin: dark at the edges, a soft sheen down the middle */
+  const mx = R - (a1 + a2) / 4, my = y + (a1 + a2) / 4, k = t * .5;
+  const g = c.createLinearGradient(mx - k, my - k, mx + k, my + k);
+  g.addColorStop(0, '#030303'); g.addColorStop(.42, '#262626'); g.addColorStop(.55, '#3a3a3a'); g.addColorStop(.7, '#121212'); g.addColorStop(1, '#020202');
+  c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = m * .06; c.shadowOffsetY = m * .012;
+  c.fillStyle = g; c.fill(band);
+  c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
+  /* fine gold edges, like the thread on a mourning band */
+  c.strokeStyle = leaf(c); c.lineWidth = Math.max(1.2, m * .012); c.globalAlpha = .95;
+  c.beginPath(); c.moveTo(R - a1 - 1, y - 2); c.lineTo(R + 2, y + a1 + 1); c.moveTo(R - a2 + 1, y - 2); c.lineTo(R + 2, y + a2 - 1); c.stroke();
+  c.restore();
 }
 function ribbon(c) {
   const t = L.title, x = t.x, y = t.y, w = t.w, h = t.h, rnd = mulberry(4242);
@@ -1045,7 +1072,7 @@ function date3(key, what) {
     off(v) { els.forEach(el => { el.disabled = !!v; }); }
   };
 }
-const bornIn = date3('b', 'Birth'), wedIn = date3('w', 'Wedding'), momentIn = date3('m', 'Moment');
+const bornIn = date3('b', 'Birth'), wedIn = date3('w', 'Wedding'), momentIn = date3('m', 'Moment'), diedIn = date3('dd', 'Passing');
 const TEXT = [['f-name', 'name', 60], ['f-ar', 'ar', 60], ['f-nick', 'nick', 40], ['f-role', 'role', 40], ['f-place', 'place', 50], ['f-city', 'city', 50], ['f-note', 'note', 240]];
 const coupleKey = id => { const p = tree.people[id]; return p.isPartner ? id : p.partner; };
 
@@ -1069,7 +1096,7 @@ function fillFind() {
 function fillBdays() {
   const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()), box = $('bday-list'); box.textContent = '';
   const rows = Object.keys(tree.people).map(id => {
-    const p = tree.people[id], q = dp(p.born); if (!q.m || !q.d) return null;
+    const p = tree.people[id], q = dp(p.born); if (!q.m || !q.d || p.dead) return null;
     let next = new Date(today.getFullYear(), q.m - 1, q.d); if (next < today) next = new Date(today.getFullYear() + 1, q.m - 1, q.d);
     return { id, p, q, days: Math.round((next - today) / 864e5), age: q.y ? next.getFullYear() - q.y : 0 };
   }).filter(Boolean).sort((a, b) => a.days - b.days);
@@ -1081,6 +1108,7 @@ function fillTime() {
   Object.keys(P).forEach(id => {
     const p = P[id];
     if (dp(p.born).y) ev.push({ date: p.born, text: label(p) + ' was born' + (p.place.trim() ? ' in ' + p.place.trim() : '') });
+    if (p.dead && dp(p.died).y) ev.push({ date: p.died, text: label(p) + ' passed away' });
     if (p.isPartner && dp(p.wed).y) { const o = primaryOf(id); if (o) ev.push({ date: p.wed, text: label(P[o]) + ' and ' + label(p) + ' were married' }); }
   });
   tree.moments.forEach(m => ev.push({ date: m.date, text: m.text, mid: m.id }));
@@ -1233,6 +1261,7 @@ function fillPerson() {
   $('p-title').textContent = ok ? 'Edit person' : label(p);
   TEXT.forEach(k => { const el = $(k[0]); if (document.activeElement !== el) el.value = p[k[1]]; el.disabled = !ok; });
   bornIn.set(p.born); bornIn.off(!ok);
+  $('f-dead').checked = !!p.dead; $('f-dead').disabled = !ok; $('died-row').hidden = !p.dead; diedIn.set(p.died); diedIn.off(!ok);
   const ck = coupleKey(id); $('wed-row').hidden = !ck; if (ck) { wedIn.set(tree.people[ck].wed); wedIn.off(!canEdit(ck)); }
   $('f-main').checked = p.featured; $('f-main').disabled = !shape; $('f-zoom').disabled = !ok; $('album-add').hidden = !ok;
 
@@ -1524,6 +1553,12 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hid
 panel.addEventListener('focusin', e => { if (e.target.matches('#g-person input,#g-person select,#g-person textarea,#f-title')) armed = true; });
 TEXT.forEach(k => $(k[0]).addEventListener('input', () => { if (isPerson(selected) && canEdit(selected)) typed(() => { tree.people[selected][k[1]] = str($(k[0]).value, k[2]); }); }));
 bornIn.on(() => { if (isPerson(selected) && canEdit(selected)) typed(() => { tree.people[selected].born = bornIn.get(); }); });
+$('f-dead').addEventListener('change', () => {
+  if (!isPerson(selected) || !canEdit(selected)) { deny(); return; }
+  const on = $('f-dead').checked; change(() => { const p = tree.people[selected]; p.dead = on; if (!on) p.died = ''; });
+  $('died-row').hidden = !on; if (!on) diedIn.set('');
+});
+diedIn.on(() => { if (isPerson(selected) && canEdit(selected)) typed(() => { const p = tree.people[selected]; p.died = diedIn.get(); if (p.died) p.dead = true; }); });
 wedIn.on(() => { if (!isPerson(selected)) return; const ck = coupleKey(selected); if (ck && canEdit(ck)) typed(() => { tree.people[ck].wed = wedIn.get(); }); });
 $('f-title').addEventListener('input', () => { if (canShape()) typed(() => { tree.title = str($('f-title').value, 48); }); });
 $('f-main').addEventListener('change', () => { const id = selected, on = $('f-main').checked; if (!isPerson(id) || !canShape()) return; change(() => { Object.keys(tree.people).forEach(k => { tree.people[k].featured = false; }); tree.people[id].featured = on; }); fillPanel(); });

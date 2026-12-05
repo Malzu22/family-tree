@@ -327,7 +327,7 @@ function openRecipes() {
 }
 
 /* ---------- suggest a change, and approve it ---------- */
-const FIELDS = [['name', 'Name', 'الاسم', 60], ['ar', 'Name in Arabic', 'الاسم بالعربية', 60], ['nick', 'Nickname', 'اللقب', 40], ['role', 'Relation', 'صلة القرابة', 40], ['born', 'Birthday', 'تاريخ الميلاد', 10], ['place', 'Birthplace', 'مكان الميلاد', 50], ['city', 'Lives in', 'يقيم في', 50], ['note', 'Note', 'ملاحظة', 240]];
+const FIELDS = [['name', 'Name', 'الاسم', 60], ['ar', 'Name in Arabic', 'الاسم بالعربية', 60], ['nick', 'Nickname', 'اللقب', 40], ['role', 'Relation', 'صلة القرابة', 40], ['born', 'Birthday', 'تاريخ الميلاد', 10], ['died', 'Date they passed away', 'تاريخ الوفاة', 10], ['place', 'Birthplace', 'مكان الميلاد', 50], ['city', 'Lives in', 'يقيم في', 50], ['note', 'Note', 'ملاحظة', 240]];
 const fieldName = f => { const x = FIELDS.find(k => k[0] === f); return x ? P(x[1], x[2]) : f; };
 const closedIds = () => { const s = new Set(); Object.keys(FT.members).forEach(u => (Array.isArray(FT.members[u].closed) ? FT.members[u].closed : []).forEach(i => s.add(i))); return s; };
 /* a suggestion stays until it is settled; a person on another family tree still counts, so switching trees never loses one */
@@ -353,15 +353,15 @@ function openSuggest(id) {
     if (needMember(box)) return;
     const f = el('select', { id: 'x-sf', onchange: () => { sugF = f.value; repaint(); } }); FIELDS.forEach(k => f.append(opt(k[0], P(k[1], k[2]))));
     const cur = sugF; f.value = cur;
-    const spec = FIELDS.find(k => k[0] === cur), v = cur === 'born' ? el('input', { type: 'date', id: 'x-sv', k: 'sv' + cur }) : el('input', { type: 'text', id: 'x-sv', k: 'sv' + cur, maxLength: spec[3], dir: 'auto' });
+    const spec = FIELDS.find(k => k[0] === cur), v = cur === 'born' || cur === 'died' ? el('input', { type: 'date', id: 'x-sv', k: 'sv' + cur }) : el('input', { type: 'text', id: 'x-sv', k: 'sv' + cur, maxLength: spec[3], dir: 'auto' });
     const note = el('input', { type: 'text', id: 'x-sn', k: 'sn', maxLength: 140 });
     box.append(el('p', { text: P('This profile is locked. Send your correction to its owner and the admin; they can accept it with one tap.', 'هذا الملف مقفل. أرسل تصحيحك إلى صاحبه وإلى المشرف، ويمكنهما قبوله بضغطة واحدة.') }),
       el('p', { class: 'bigline', keep: true, text: FT.label(p) }), field(P('What should change?', 'ما الذي يجب تغييره؟'), f),
-      el('p', { class: 'muted', keep: true, dir: 'auto', text: P('Now: ', 'الآن: ') + (cur === 'born' ? FT.showDate(p.born) : p[cur]) }),
+      el('p', { class: 'muted', keep: true, dir: 'auto', text: P('Now: ', 'الآن: ') + (cur === 'born' || cur === 'died' ? FT.showDate(p[cur]) : p[cur]) }),
       field(P('What it should say', 'ما يجب أن يكون'), v), field(P('A note, if you like', 'ملاحظة إن أردت'), note),
       el('div', { class: 'row' }, btn(P('Send the suggestion', 'إرسال الاقتراح'), () => {
         const val = v.value.trim(); if (!val && cur !== 'note' && cur !== 'nick') { say(P('Fill in what it should say.', 'اكتب ما يجب أن يكون.'), true); return; }
-        if (cur === 'born' && !/^\d{4}-\d{2}-\d{2}$/.test(val)) { say(P('Choose the full date.', 'اختر التاريخ كاملًا.'), true); return; }
+        if ((cur === 'born' || cur === 'died') && !/^\d{4}-\d{2}-\d{2}$/.test(val)) { say(P('Choose the full date.', 'اختر التاريخ كاملًا.'), true); return; }
         addMine('suggest', { id: FT.newId(), pid: id, f: cur, v: val.slice(0, spec[3]), note: note.value.trim().slice(0, 140), at: Date.now() }, 30)
           .then(() => { v.value = ''; note.value = ''; say(P('Sent. The owner and the admin will see it.', 'تم الإرسال. سيراه صاحب الملف والمشرف.')); }, failed);
       }, 'gilt')));
@@ -405,8 +405,8 @@ function settle(s, accept) {
   const done = () => (FT.isAdmin() ? dropItem(s.uid, 'suggest', s.id) : write(FT.me.uid, 'closed', arr(FT.me.uid, 'closed').concat([s.id]).slice(-200))).catch(failed);
   if (accept) {
     const spec = FIELDS.find(k => k[0] === s.f), val = clip(s.v, spec[3]);
-    if (!FT.canEdit(s.pid) || (s.f === 'born' && val && !/^\d{4}-\d{2}-\d{2}$/.test(val))) { failed({ code: 'permission-denied' }); return; }
-    FT.change(() => { FT.tree.people[s.pid][s.f] = val; });
+    if (!FT.canEdit(s.pid) || ((s.f === 'born' || s.f === 'died') && val && !/^\d{4}-\d{2}-\d{2}$/.test(val))) { failed({ code: 'permission-denied' }); return; }
+    FT.change(() => { const q = FT.tree.people[s.pid]; q[s.f] = val; if (s.f === 'died' && val) q.dead = true; });
     if (!FT.isAdmin()) return;      /* an owner's own save makes the suggestion match, which closes it */
   }
   done();
@@ -431,8 +431,8 @@ function openSuggestions() {
       }
       box.append(el('div', { class: 'card' }, el('div', { class: 'who' }, el('b', { keep: true, text: who(s.uid) }), el('span', { class: 'muted', text: when(s.at) })),
         el('p', { keep: true, dir: 'auto', text: FT.label(p) + ' · ' + fieldName(s.f) }),
-        el('p', { class: 'muted', keep: true, dir: 'auto', text: P('Now: ', 'الآن: ') + (s.f === 'born' ? FT.showDate(p.born) : p[s.f]) }),
-        el('p', { class: 'body', keep: true, dir: 'auto', text: P('Suggested: ', 'المقترح: ') + (s.f === 'born' ? FT.showDate(s.v) : clip(s.v, 240)) }),
+        el('p', { class: 'muted', keep: true, dir: 'auto', text: P('Now: ', 'الآن: ') + (s.f === 'born' || s.f === 'died' ? FT.showDate(p[s.f]) : p[s.f]) }),
+        el('p', { class: 'body', keep: true, dir: 'auto', text: P('Suggested: ', 'المقترح: ') + (s.f === 'born' || s.f === 'died' ? FT.showDate(s.v) : clip(s.v, 240)) }),
         s.note ? el('p', { class: 'muted', keep: true, dir: 'auto', text: clip(s.note, 140) }) : null,
         el('div', { class: 'row' }, btn(P('Accept', 'قبول'), () => settle(s, true), 'gilt'), btn(P('Decline', 'رفض'), () => settle(s, false)))));
     });
@@ -442,7 +442,7 @@ function openSuggestions() {
 /* ---------- who changed what ---------- */
 const LOGF = { name: ['name', 'الاسم'], ar: ['Arabic name', 'الاسم بالعربية'], nick: ['nickname', 'اللقب'], role: ['relation', 'صلة القرابة'], born: ['birthday', 'تاريخ الميلاد'], place: ['birthplace', 'مكان الميلاد'], city: ['city', 'مكان السكن'],
   note: ['note', 'الملاحظة'], wed: ['wedding date', 'تاريخ الزواج'], photoAt: ['photo', 'الصورة'], owner: ['whose profile it is', 'صاحب الملف'], selfLock: ['own lock', 'قفل صاحبه'], adminLock: ['admin lock', 'قفل المشرف'], g: ['man or woman', 'ذكر أم أنثى'],
-  stops: ['places lived', 'أماكن الإقامة'], pet: ['pet', 'حيوان أليف'], title: ['title', 'العنوان'], titleAr: ['Arabic title', 'العنوان بالعربية'], theme: ['colors', 'الألوان'], moments: ['timeline', 'تاريخ العائلة'], locked: ['tree lock', 'قفل الشجرة'],
+  stops: ['places lived', 'أماكن الإقامة'], dead: ['passed away', 'الوفاة'], died: ['date they passed away', 'تاريخ الوفاة'], pet: ['pet', 'حيوان أليف'], title: ['title', 'العنوان'], titleAr: ['Arabic title', 'العنوان بالعربية'], theme: ['colors', 'الألوان'], moments: ['timeline', 'تاريخ العائلة'], locked: ['tree lock', 'قفل الشجرة'],
   details: ['dates on the poster', 'التواريخ على اللوحة'], order: ['order or links', 'الترتيب أو الروابط'] };
 function openLog() {
   show(() => P('Recent changes', 'آخر التغييرات'), box => {

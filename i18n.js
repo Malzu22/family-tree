@@ -171,6 +171,7 @@ const P = [
   [/^(.+), today$/, m => m[1] + '، اليوم'],
   [/^(.+) was born in (.+)$/, m => 'ولادة ' + m[1] + ' في ' + placeAr(m[2])],
   [/^(.+) was born$/, m => 'ولادة ' + m[1]],
+  [/^(.+) passed away$/, m => 'وفاة ' + m[1]],
   [/^(.+) and (.+) were married$/, m => 'زواج ' + m[1] + ' و' + m[2]],
   [/^(\d+) places? on the map\. To add more, open a person and fill in “Lives in”\.$/, m => arNum(m[1]) + ' على الخريطة. للإضافة افتح شخصًا واملأ «يقيم في».'],
   [/^Not found on the map: (.+)\. Try the nearest large city, or add the country after a comma\.$/, m => 'غير موجود على الخريطة: ' + m[1] + '. جرّب أقرب مدينة كبيرة، أو أضف البلد بعد فاصلة.'],

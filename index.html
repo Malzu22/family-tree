@@ -147,7 +147,7 @@ dialog img{max-height:56vh;margin:0 auto 16px;display:block}
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
-<link rel="stylesheet" href="extras.css?v=12">
+<link rel="stylesheet" href="extras.css?v=13">
 </head>
 <body>
 
@@ -211,6 +211,8 @@ dialog img{max-height:56vh;margin:0 auto 16px;display:block}
       <div class="field"><label for="f-nick">Nickname or other name</label><input type="text" id="f-nick" maxlength="40" autocomplete="off"></div>
       <div class="field"><label for="f-role">Relation</label><input type="text" id="f-role" maxlength="40" autocomplete="off" placeholder="Brother, aunt, grandfather"></div>
       <div class="field"><span class="lab">Born</span><div class="date3" id="d-b"></div></div>
+      <label class="check"><input type="checkbox" id="f-dead"> Passed away</label>
+      <div class="field" id="died-row" hidden><span class="lab">Date they passed away</span><div class="date3" id="d-dd"></div></div>
       <div class="field"><label for="f-place">Birthplace</label><input type="text" id="f-place" maxlength="50" autocomplete="off"></div>
       <div class="field"><label for="f-city">Lives in</label><input type="text" id="f-city" maxlength="50" autocomplete="off" placeholder="City, then state or country"></div>
       <div class="field" id="wed-row"><span class="lab">Wedding date</span><div class="date3" id="d-w"></div></div>
@@ -414,11 +416,11 @@ dialog img{max-height:56vh;margin:0 auto 16px;display:block}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="places-ar.js?v=10"></script>
-<script src="i18n.js?v=10"></script>
+<script src="i18n.js?v=13"></script>
 <script src="kin.js?v=10"></script>
-<script src="app.js?v=12"></script>
-<script src="extras.js?v=12"></script>
-<script src="extras2.js?v=10"></script>
-<script src="easy.js?v=12"></script>
+<script src="app.js?v=13"></script>
+<script src="extras.js?v=13"></script>
+<script src="extras2.js?v=13"></script>
+<script src="easy.js?v=13"></script>
 </body>
 </html>
