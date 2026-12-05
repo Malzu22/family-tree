@@ -92,6 +92,10 @@ function drawView(id) {
   /* what you can do from here, biggest first */
   const acts = el('div', { class: 'pv-acts' }), inn = FT.isIn();
   if (FT.canEdit(id)) acts.append(big(P('Edit', 'تعديل'), () => FT.edit(), 'gilt'));
+  if (!FT.canShape() && FT.canFamily(id)) {
+    const FAM = { spouse: ['Add my husband or wife', 'أضف زوجي أو زوجتي'], child: ['Add a son or daughter', 'أضف ابنًا أو ابنة'], pet: ['Add a pet', 'أضف حيوانًا أليفًا'] };
+    FT.addKinds(id).forEach(k => { if (FAM[k]) acts.append(big(P(FAM[k][0], FAM[k][1]), () => FT.addPerson(k, id))); });
+  }
   else if (inn && !p.pet) acts.append(big(P('Suggest a change', 'اقترح تعديلًا'), () => X.openSuggest(id), 'gilt'));
   if (inn && !FT.photoOk(id)) acts.append(big(P('Suggest a photo', 'اقترح صورة'), () => X.openPhotoSuggest(id)));
   if (inn && !p.owner && !p.adminLock && !p.pet && !mine) acts.append(big(P('This is me', 'هذا أنا'), () => $('claim').click()));
@@ -146,7 +150,8 @@ FT.quickTap = id => {
   const chip = (text, fn, cls) => el('button', { class: 'qchip' + (cls ? ' ' + cls : ''), type: 'button', role: 'menuitem', text, onclick: () => { closeQuick(); fn(); } });
   const m2 = p.partner2 && FT.tree.people[p.partner2], n2 = m2 ? ((LNG.ar ? m2.ar.trim() || m2.name.trim() : m2.name.trim()).split(/\s+/)[0] || FT.label(m2)) : '';
   FT.addKinds(id).forEach(k => qp.append(chip(P(QUICK[k][0], QUICK[k][1]) + (k === 'child2' ? ' ' + n2 : ''), () => FT.addPerson(k, id), 'add')));
-  if (!FT.viewAll() && p.isPartner && !p.pet && !FT.treeList().some(t => t.anchor === id)) qp.append(chip(P('Their family tree', 'شجرة عائلته'), () => FT.startTree(id), 'tree'));
+  const own = FT.treeOfAnchor(id);
+  if (!FT.viewAll() && p.isPartner && !p.pet) qp.append(own ? chip(P('Open their family tree', 'افتح شجرة عائلته'), () => FT.showTree(own), 'tree') : chip(P('Their family tree', 'شجرة عائلته'), () => FT.startTree(id), 'tree'));
   if (FT.canEdit(id)) qp.append(chip(P('Edit', 'تعديل'), () => { FT.openPanel(id); FT.edit(); }, 'edit'));
   qp.hidden = false; placeQuick();
   const first = qp.querySelector('.qchip'); if (first && document.activeElement && document.activeElement.classList.contains('hit')) first.focus({ preventScroll: true });
@@ -224,7 +229,8 @@ function menuRows() {
   add.hidden = !FT.canShape(); box.insertBefore(add, $('x-help').nextSibling);
 }
 
-LNG.add({ 'Add a QR code that opens the live tree': 'إضافة رمز QR يفتح الشجرة على الموقع', 'Edit mode: tap a person to add family next to them.': 'وضع التعديل: اضغط على أي شخص لإضافة أقاربه بجانبه.',
+LNG.add({ 'Add their own husband or wife and children (to their own profile only)': 'إضافة زوجهم أو زوجتهم وأبنائهم (إلى ملفهم فقط)',
+  'Add a QR code that opens the live tree': 'إضافة رمز QR يفتح الشجرة على الموقع', 'Edit mode: tap a person to add family next to them.': 'وضع التعديل: اضغط على أي شخص لإضافة أقاربه بجانبه.',
   'Add family friend': 'إضافة صديق للعائلة', 'Add pet': 'إضافة حيوان أليف', 'Pet': 'حيوان أليف', 'Family friend': 'صديق العائلة',
   'Father-in-law': 'والد الزوج / الزوجة', 'Mother-in-law': 'والدة الزوج / الزوجة', 'The whole family': 'العائلة كلها', 'Removed': 'تم الحذف',
   'New family trees need the updated database rules first.': 'الأشجار الجديدة تحتاج إلى تحديث قواعد قاعدة البيانات أولًا.', 'New family trees are not ready yet.': 'الأشجار الجديدة ليست جاهزة بعد.',

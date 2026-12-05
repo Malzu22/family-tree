@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Family tree rules. The admin decides most things; relatives get only what the admin switches on.
 //   config/site      the admin, who may look, whether new relatives wait to be let in, who is blocked,
-//                    and "perms": what relatives may do (own, others, shape, news, stories, recipes, photos)
+//                    and "perms": what relatives may do (own, family, others, shape, news, stories, recipes, photos)
 //   config/secret    the family code (admin only)
 //   members/{uid}    one document per relative; also holds their own news, comments, stories, recipes and suggestions
 //   meta/tree        the shape of the main tree: who is linked to whom, title, colors, moments
@@ -37,11 +37,31 @@ service cloud.firestore {
     function ownAlbum(pid) { return pid == 'm_' + uid(); }
     // profile pictures are the admin's unless the admin lets relatives change them; otherwise relatives send a photo to approve
     function photosOk() { return allows('photos', false); }
+    // relatives may add their own husband or wife and children (on by default)
+    function familyOk() { return allows('family', true) && !treeLocked(); }
+    function ownsPerson(pid) {
+      return pid is string && pid.size() > 0 && exists(/databases/$(database)/documents/people/$(pid))
+        && get(/databases/$(database)/documents/people/$(pid)).data.get('owner', null) == uid();
+    }
+    // a tree change that only touches the relative's own entry and their husband's or wife's entry, removing nobody
+    function ownFamilyEdit() {
+      let d = request.resource.data;
+      let ed = d.get('editor', '');
+      let mate = d.get('editorMate', '');
+      let ld = d.links.diff(resource.data.links);
+      return familyOk() && ownsPerson(ed)
+        && d.diff(resource.data).affectedKeys().hasOnly(['links', 'editor', 'editorMate'])
+        && ld.removedKeys().size() == 0
+        && ld.changedKeys().hasOnly([ed, mate])
+        && (mate == '' || d.links[ed].get('partner', null) == mate || d.links[mate].get('partner', null) == ed);
+    }
 
     function mayEdit(p, pid) {
       return isAdmin() || (isMember() && p.get('adminLock', false) != true
         && ((p.get('owner', null) == uid() && (allows('own', true) || ownAlbum(pid)))
-            || (p.get('selfLock', false) != true && othersOk())));
+            || (p.get('selfLock', false) != true && othersOk())
+            // someone a relative added to their own family, until that person claims the profile
+            || (p.get('by', null) == uid() && p.get('owner', null) == null && familyOk())));
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function ownerAfter() { return request.resource.data.get('owner', null); }
@@ -79,7 +99,7 @@ service cloud.firestore {
     match /meta/{tid} {
       allow read: if canRead();
       allow create: if isAdmin() || (isMember() && shapeOk() && tid != 'tree');
-      allow update: if isAdmin() || (isMember() && shapeOk() && request.resource.data.get('locked', false) != true);
+      allow update: if isAdmin() || (isMember() && shapeOk() && request.resource.data.get('locked', false) != true) || (isMember() && ownFamilyEdit());
       allow delete: if isAdmin();
     }
 
@@ -88,7 +108,8 @@ service cloud.firestore {
       allow create: if isAdmin()
         || (isMember() && request.resource.data.get('adminLock', false) != true
             && ((shapeOk() && (ownerAfter() == null || ownerAfter() == uid()))
-                || (ownAlbum(pid) && ownerAfter() == uid())));
+                || (ownAlbum(pid) && ownerAfter() == uid())
+                || (familyOk() && ownerAfter() == null && request.resource.data.get('by', '') == uid())));
       allow update: if isAdmin()
         || (isMember() && resource.data.get('adminLock', false) != true
             && (

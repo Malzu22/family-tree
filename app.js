@@ -36,7 +36,7 @@ let lastBox = '', album = { id: null, items: [], loading: false }, viewing = -1,
 let be = null, me = null, site, myMember, members = {}, secret = null, role = 'loading', wantGate = false, newAccount = false;
 let rMeta, rPeople, base = null, shotUrl = '', nameTimer = 0, waitTimer = 0, waited = false, settingUp = false;
 const subs = {}, fetching = {};
-const PROFILE = ['name', 'ar', 'nick', 'role', 'born', 'place', 'city', 'note', 'wed', 'pet', 'fx', 'fy', 'z', 'photoAt', 'owner', 'selfLock', 'adminLock', 'g', 'stops', 'friend', 'dead', 'died'];
+const PROFILE = ['name', 'ar', 'nick', 'role', 'born', 'place', 'city', 'note', 'wed', 'pet', 'fx', 'fy', 'z', 'photoAt', 'owner', 'selfLock', 'adminLock', 'g', 'stops', 'friend', 'dead', 'died', 'by'];
 
 /* ---------- where the data lives ----------
    Both backends speak the same small language: watch a document or a collection, commit a batch of writes,
@@ -92,7 +92,18 @@ function LocalBackend() {
     const S0 = D['config/site'] || {}, locked = !!(D['meta/tree'] && D['meta/tree'].locked), inn = member(u);
     const pm = (k, d) => { const q = S0.perms || {}; return typeof q[k] === 'boolean' ? q[k] : d; };
     const shapeOk = pm('shape', false) && !locked, othersOk = (pm('others', false) || pm('shape', false)) && !locked, mine = pid => pid === 'm_' + u;
-    const edit = (p, pid) => admin(u) || (inn && !!p && !p.adminLock && ((p.owner === u && (pm('own', true) || mine(pid))) || (!p.selfLock && othersOk)));
+    const famOk = pm('family', true) && !locked;
+    const edit = (p, pid) => admin(u) || (inn && !!p && !p.adminLock && ((p.owner === u && (pm('own', true) || mine(pid))) || (!p.selfLock && othersOk) || (p.by === u && !p.owner && famOk)));
+    /* a relative adding their own husband or wife and children: only their own entry and their spouse's change */
+    const famEdit = () => {
+      const ed = data.editor || '', mate = data.editorMate || '', L0 = (old && old.links) || {}, L1 = data.links || {};
+      if (!famOk || !old || !ed || !D['people/' + ed] || D['people/' + ed].owner !== u) return false;
+      if (!changed().every(k => ['links', 'editor', 'editorMate'].includes(k))) return false;
+      if (Object.keys(L0).some(k => !(k in L1))) return false;
+      const ch = Object.keys(L0).filter(k => JSON.stringify(L0[k]) !== JSON.stringify(L1[k]));
+      if (!ch.every(k => k === ed || (mate && k === mate))) return false;
+      return !mate || (L1[ed] && L1[ed].partner === mate) || (L1[mate] && L1[mate].partner === ed);
+    };
     const changed = () => { const a = old || {}; return Array.from(new Set(Object.keys(a).concat(Object.keys(data)))).filter(k => JSON.stringify(a[k]) !== JSON.stringify(data[k])); };
     const only = list => changed().every(k => list.includes(k)), any = list => changed().some(k => list.includes(k));
     if (o.path === 'config/site') return !del && (old ? admin(u) && data.adminUid === old.adminUid : !!u && data.adminUid === u);
@@ -103,12 +114,12 @@ function LocalBackend() {
       return admin(u) || (u === id && only(['name', 'log', 'closed', 'suggest', 'posts', 'comments', 'stories', 'recipes'])
         && (!any(['posts', 'comments']) || pm('news', true)) && (!any(['stories']) || pm('stories', true)) && (!any(['recipes']) || pm('recipes', true)));
     }
-    if (col === 'meta') { if (del) return admin(u); return admin(u) || (inn && shapeOk && !data.locked && (id !== 'tree' || !!old)); }
+    if (col === 'meta') { if (del) return admin(u); return admin(u) || (inn && shapeOk && !data.locked && (id !== 'tree' || !!old)) || (inn && famEdit()); }
     if (col === 'people') {
       if (admin(u)) return true;
       if (!inn) return false;
       if (del) return !!old && !old.adminLock && ((shapeOk && (!old.owner || old.owner === u)) || mine(id));
-      if (!old) return !data.adminLock && ((shapeOk && (!data.owner || data.owner === u)) || (mine(id) && data.owner === u));
+      if (!old) return !data.adminLock && ((shapeOk && (!data.owner || data.owner === u)) || (mine(id) && data.owner === u) || (famOk && data.by === u && !data.owner));
       if (old.adminLock) return false;
       const was = old.owner || null, now = data.owner || null;
       if (!was && now === u && only(['owner'])) return true;
@@ -160,7 +171,7 @@ function LocalBackend() {
 
 /* ---------- who may do what (the page only offers what the rules will accept) ---------- */
 /* what the admin lets relatives do; anything the admin has not set yet uses these (the same defaults as firestore.rules) */
-const PERM = { own: true, others: false, shape: false, news: true, stories: true, recipes: true, photos: false };
+const PERM = { own: true, family: true, others: false, shape: false, news: true, stories: true, recipes: true, photos: false };
 const perm = k => { const q = site && site.perms; return q && typeof q[k] === 'boolean' ? q[k] : PERM[k]; };
 const needApproval = () => !(site && site.approve === false);
 const barred = () => !!(me && site && Array.isArray(site.banned) && site.banned.includes(me.uid));
@@ -170,11 +181,16 @@ const isIn = () => role === 'admin' || role === 'member';
 const canRead = () => isIn() || role === 'viewer';
 const canShape = () => !!tree && !viewAll() && (role === 'admin' || (role === 'member' && perm('shape') && !tree.locked));
 const canEdit = id => { const p = tree && tree.people[id]; return !!p && (role === 'admin' || (role === 'member' && !p.adminLock
-  && ((p.owner === me.uid && perm('own')) || (!p.selfLock && (perm('others') || perm('shape')) && !tree.locked)))); };
+  && ((p.owner === me.uid && perm('own')) || (!p.selfLock && (perm('others') || perm('shape')) && !tree.locked)
+      /* someone a relative added to their own family stays theirs to fill in until that person claims the profile */
+      || (p.by === me.uid && !p.owner && perm('family') && !tree.locked)))); };
 /* the frame photo: the admin, or a relative who may edit this profile when the admin lets relatives change pictures */
 const photoOk = id => !!tree && !!tree.people[id] && (role === 'admin' || (canEdit(id) && perm('photos')));
 const canRemove = id => { const p = tree.people[id]; return role === 'admin' || (role === 'member' && perm('shape') && !tree.locked && !p.adminLock && (!p.owner || p.owner === me.uid)); };
 const myProfile = () => me && tree ? findKey(p => p.owner === me.uid) : null;
+/* a relative's own profile and their husband or wife: the people they may add a spouse and children to */
+const mineAndMate = () => { const m = myProfile(); if (!m) return []; const p = tree.people[m], mate = p.isPartner ? primaryOf(m) : p.partner; return [m].concat(mate ? [mate] : []); };
+const canFamily = id => role === 'member' && perm('family') && !!tree && !viewAll() && !tree.locked && mineAndMate().includes(id) && !(mirrorOn && mirrored.has(id));
 const myName = () => (myMember && myMember.name) || (me && (me.name || me.email.split('@')[0])) || '';
 const nameOf = uid => (members[uid] && members[uid].name) || 'a relative';
 const deny = () => status(isIn() ? 'That part is locked.' : 'Sign in and join the family to change things.', true);
@@ -397,7 +413,11 @@ function save(extra) {
   clearTimeout(saveTimer); saveTimer = 0;
   if (!tree || !base) return Promise.resolve();
   const now = snap(tree), ops = Array.isArray(extra) ? extra.slice() : [];
-  if (now.meta !== base.meta && !viewAll()) ops.push({ op: 'set', path: 'meta/' + treeId, data: JSON.parse(now.meta) });
+  if (now.meta !== base.meta && !viewAll()) {
+    const data = JSON.parse(now.meta);
+    if (role === 'member' && !canShape()) { const mm = mineAndMate(); data.editor = mm[0] || ''; data.editorMate = mm[1] || ''; }
+    ops.push({ op: 'set', path: 'meta/' + treeId, data });
+  }
   Object.keys(now.people).forEach(id => { if (now.people[id] !== base.people[id]) ops.push({ op: 'set', path: 'people/' + id, data: lean(id, JSON.parse(now.people[id])) }); });
   if (!viewAll()) Object.keys(base.people).forEach(id => { if (!(id in now.people) && !inOtherTree(id)) ops.push({ op: 'del', path: 'photos/' + id }, { op: 'del', path: 'people/' + id }); });
   if (!ops.length) { status('Saved'); return Promise.resolve(); }
@@ -432,7 +452,7 @@ function showTree(id) {
 }
 /* start the family tree of someone who married in: their parents on top, them among their parents' children,
    and their own household (husband or wife, children and grandchildren) carried over from the tree on screen */
-function startTree(aid) {
+function startTree(aid, then) {
   const a = tree && tree.people[aid];
   if (!a || viewAll() || !canShape()) { deny(); return Promise.resolve(); }
   if (metaOne) { status(isAdmin() ? 'New family trees need the updated database rules first.' : 'New family trees are not ready yet.', true); return Promise.resolve(); }
@@ -461,6 +481,7 @@ function startTree(aid) {
       carried.forEach(drop); P[aid].sibs = []; gone.forEach(k => { delete P[k]; });
     });
     return showTree(id).then(() => {
+      if (typeof then === 'function') { then(); return; }
       status(carried.length ? 'Family tree started. Brothers and sisters already on the main tree moved here.' : 'Family tree started. Add their names, then their brothers and sisters.', false, true);
       if (!up) setTimeout(() => { if (tree && tree.people[fa]) openPanel(fa, true); }, 300);
     });
@@ -622,7 +643,7 @@ function memorial(p) {
 const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s !== '0000-00-00' ? s : '';
 const dp = s => okDate(s) ? { y: +s.slice(0, 4), m: clamp(+s.slice(5, 7), 0, 12), d: clamp(+s.slice(8, 10), 0, 31) } : { y: 0, m: 0, d: 0 };
 const showDate = s => { const q = dp(s); if (LNG.ar) return LNG.date(q); const md = q.m ? MON[q.m - 1] + (q.d ? ' ' + q.d : '') : ''; return md + (q.y ? (md ? (q.d ? ', ' : ' ') : '') + q.y : ''); };
-const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, partner2: null, half: false, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [], friend: false, dead: false, died: '' }, extra);
+const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, partner2: null, half: false, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [], friend: false, dead: false, died: '', by: null }, extra);
 const newId = () => 'p' + Math.random().toString(36).slice(2, 10);
 const label = p => (LNG.ar && p.ar.trim()) || p.name.trim() || p.role.trim() || 'this person';
 const findKey = fn => Object.keys(tree.people).find(k => fn(tree.people[k])) || null;
@@ -663,7 +684,7 @@ function sanitize(d) {
       partner2: typeof p.partner2 === 'string' ? p.partner2 : null, half: !!p.half,
       kids: ids(p.kids), sibs: ids(p.sibs), fx: num(p.fx, .5, 0, 1), fy: num(p.fy, .3, 0, 1), z: num(p.z, 1, 1, 3),
       photoAt: num(p.photoAt, 0, 0, 9e15), owner: typeof p.owner === 'string' && p.owner ? p.owner.slice(0, 128) : null, selfLock: !!p.selfLock, adminLock: !!p.adminLock,
-      g: p.g === 'm' || p.g === 'f' ? p.g : '', friend: !!p.friend, died: okDate(p.died), dead: !!p.dead || !!okDate(p.died),
+      g: p.g === 'm' || p.g === 'f' ? p.g : '', friend: !!p.friend, died: okDate(p.died), dead: !!p.dead || !!okDate(p.died), by: typeof p.by === 'string' && p.by ? p.by.slice(0, 128) : null,
       stops: (Array.isArray(p.stops) ? p.stops : []).map(x => x && typeof x === 'object' ? { p: str(x.p, 50), y: num(x.y, 0, 0, 2200) } : null).filter(x => x && x.p.trim()).slice(0, 10)
     };
   }
@@ -1418,7 +1439,15 @@ function fillPerson() {
   $('add-parents').hidden = !((kind === 'root' || kind === 'rootPartner') && !p.up);
   $('move-left').hidden = $('move-right').hidden = list.length < 2;
   $('move-left').disabled = i <= 0; $('move-right').disabled = i < 0 || i >= list.length - 1;
-  $('remove').disabled = kind === 'root'; $('remove').hidden = (kind !== 'root' && !canRemove(id)) || home || anchor; $('remove-note').hidden = kind !== 'root'; $('confirm').hidden = true;
+  $('remove').disabled = kind === 'root'; $('remove').hidden = (kind !== 'root' && !canRemove(id)) || home || anchor;
+  const fam = !shape && canFamily(id);
+  if (!shape) {
+    $('shape-box').hidden = !fam;
+    if (fam) {
+      ['add-spouse', 'add-child', 'add-sibling', 'add-parents', 'add-friend', 'add-pet', 'add-halfsib', 'add-spouse2', 'add-child2', 'move-left', 'move-right', 'remove', 'remove-note', 'home-note'].forEach(k => { $(k).hidden = true; });
+      kinds.forEach(k => { const b = $('add-' + k); if (b) b.hidden = false; });
+    }
+  } $('remove-note').hidden = kind !== 'root'; $('confirm').hidden = true;
   updateCrop();
 }
 function fillAcct() {
@@ -1529,7 +1558,14 @@ function parentsChoice(id) {
   return { a, b1: P[a].partner, b2: P[a].partner2 };
 }
 function addKinds(id) {
-  const p = tree && tree.people[id]; if (!p || !canShape()) return [];
+  const p = tree && tree.people[id]; if (!p) return [];
+  if (!canShape()) {
+    if (!canFamily(id)) return [];
+    const out = [];
+    if (!p.isPartner && !p.partner && !p.pet) out.push('spouse');
+    if (!p.pet) out.push('child', 'pet');
+    return out;
+  }
   if (mirrorOn && mirrored.has(id)) return [];
   const kind = kindOf(id), upish = kind === 'up' || kind === 'upPartner', anchor = mirrorOn && tree.anchor === id, out = [];
   if (!upish && kind !== 'partner2') out.push('sibling');
@@ -1548,9 +1584,12 @@ function setQuick(on) {
   quickMode = !!on && canShape(); document.body.classList.toggle('quick-on', quickMode);
   status(quickMode ? 'Edit mode: tap a person to add family next to them.' : hint(), false, quickMode); hook('ui');
 }
-function addPerson(kind, target) {
+function addPerson(kind, target, here) {
   const sel = target || selected, p = tree.people[sel]; if (!p) return;
-  if (!canShape()) { deny(); return; }
+  const fam = !canShape() && ['spouse', 'child', 'pet'].includes(kind) && canFamily(sel);
+  if (!canShape() && !fam) { deny(); return; }
+  /* brothers and sisters of someone who married in belong on their own family's tree */
+  if (kind === 'sibling' && !here && !viewAll() && ['partner', 'rootPartner'].includes(kindOf(sel))) { addInlawSibling(sel); return; }
   const id = newId(), k = kindOf(sel), top = k === 'root' || k === 'rootPartner';
   change(() => {
     const P = tree.people;
@@ -1572,8 +1611,40 @@ function addPerson(kind, target) {
     else if (k === 'kid') { P[id] = blank('Brother or sister', { half: !!p.half }); const a = P[parentOf(sel)].kids; a.splice(a.indexOf(sel) + 1, 0, id); }
     else if (k === 'sib') { const o = sibOwner(sel), ko = kindOf(o); P[id] = blank(ko === 'root' || ko === 'rootPartner' ? 'Uncle or aunt' : 'Brother or sister', { half: !!p.half }); const a = P[o].sibs; a.splice(a.indexOf(sel) + 1, 0, id); }
     else { P[id] = blank(top ? 'Uncle or aunt' : 'Brother or sister'); p.sibs.push(id); }
+    if (fam && P[id]) P[id].by = me.uid;
   });
   openPanel(id, true);
+}
+/* the family tree that belongs to someone who married in, if it has been started */
+const treeOfAnchor = id => Object.keys(rMetas || {}).find(k => k !== 'tree' && rMetas[k] && rMetas[k].links && rMetas[k].anchor === id) || null;
+function addInlawSibling(id) {
+  if (!canShape()) { deny(); return; }
+  const go = () => {
+    if (!tree || !tree.people[id]) return;
+    addPerson('sibling', id, true);
+    const t = treeOfAnchor(id), title = t && rMetas[t] ? (LNG.ar && rMetas[t].titleAr ? rMetas[t].titleAr : rMetas[t].title) : '';
+    /* said after the first save, which would otherwise cover it with "Saved" */
+    if (title) setTimeout(() => status(LNG.ar ? 'أُضيف إلى شجرة ' + title + '، لا إلى الشجرة الرئيسية.' : 'Added on the ' + title + ' tree, not the main tree.', false, true), 1400);
+  };
+  const tid = treeOfAnchor(id);
+  if (!tid) { startTree(id, go); return; }
+  /* any brothers or sisters still standing beside them here move into their own tree first */
+  const strays = (tree.people[id].sibs || []).filter(x => tree.people[x] && !tree.people[x].friend);
+  (strays.length ? moveStrays(id, tid, strays) : Promise.resolve()).then(() => showTree(tid)).then(go, () => status('That did not save. Try again.', true));
+}
+function moveStrays(id, tid, strays) {
+  const T2 = JSON.parse(JSON.stringify(rMetas[tid])), L2 = T2.links, P = tree.people, bl = () => ({ partner: null, up: null, kids: [], sibs: [] });
+  const root = L2[T2.rootId]; if (!root) return Promise.resolve();
+  const walk = k => { if (L2[k] || !P[k]) return; const q = P[k]; L2[k] = { partner: q.partner || null, partner2: q.partner2 || null, half: !!q.half, up: null, kids: q.kids.slice(), sibs: [] }; [q.partner, q.partner2].forEach(m => { if (m && !L2[m]) L2[m] = bl(); }); q.kids.forEach(walk); };
+  const fresh = strays.filter(x => !L2[x]); fresh.forEach(walk);
+  const at = root.kids.indexOf(id); root.kids.splice(at < 0 ? root.kids.length : at + 1, 0, ...fresh);
+  return be.commit([{ op: 'set', path: 'meta/' + tid, data: T2 }]).then(() => {
+    rMetas = Object.assign({}, rMetas, { [tid]: T2 });
+    change(() => {
+      const gone = new Set(), drop = k => { const q = P[k]; if (!q || gone.has(k)) return; gone.add(k); [q.partner, q.partner2].forEach(m => { if (m) drop(m); }); q.kids.forEach(drop); };
+      strays.forEach(drop); P[id].sibs = P[id].sibs.filter(x => !strays.includes(x)); gone.forEach(k => { delete P[k]; });
+    });
+  });
 }
 function removePerson(id) {
   if (!isPerson(id)) return;
@@ -1900,7 +1971,7 @@ window.FT = {
   get selected() { return selected; }, get secret() { return secret; }, get site() { return site; }, get layout() { return L; }, get geo() { return geo; },
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
   isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
-  get editing() { return editing; }, get metas() { return rMetas || {}; }, photoOk, setMain, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
+  get editing() { return editing; }, get metas() { return rMetas || {}; }, photoOk, setMain, canFamily, treeOfAnchor, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
   get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree,
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,
