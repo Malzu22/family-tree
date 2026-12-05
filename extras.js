@@ -436,12 +436,7 @@ function personExtras(id) {
   const on = !!FT.tree && FT.isPerson(id); box.hidden = fields.hidden = !on; if (!on) { box.textContent = ''; stopsFor = null; return; }
   const p = FT.tree.people[id], inn = FT.isIn(), ok = FT.canEdit(id);
   box.textContent = '';
-  if (inn) { const n = listAll('stories').filter(s => s.pid === id).length; box.append(btn(P('Stories and voices', 'حكايات وأصوات') + (n ? ' (' + n + ')' : ''), () => openStories(id))); }
-  if (!p.pet) box.append(btn(P('How are we related?', 'ما صلة القرابة؟'), () => openRelated(id)));
-  const q = FT.dp(p.born); if (q.m && q.d) box.append(btn(P('Birthday card', 'بطاقة عيد ميلاد'), () => window.FTX.card('birthday', id)));
-  const ck = FT.coupleKey(id); if (ck && FT.tree.people[ck] && FT.dp(FT.tree.people[ck].wed).m) box.append(btn(P('Anniversary card', 'بطاقة ذكرى الزواج'), () => window.FTX.card('wedding', ck)));
   if (FT.isAdmin() && !p.owner && !p.pet && FT.secret && FT.secret.code) box.append(btn(P('Invite link', 'رابط دعوة'), () => openInvite(id)));
-  if (inn && !ok) box.append(btn(P('Suggest a change', 'اقترح تعديلًا'), () => openSuggest(id), 'gilt'));
   box.hidden = !box.children.length;
 
   if (stopsFor === id && fields.contains(document.activeElement)) return;      /* someone is typing here */
@@ -479,7 +474,7 @@ function titleExtras() {
   inp.disabled = !FT.canShape();
 }
 
-window.FTX = { el, btn, field, opt, P, show, say, repaint, people, who, when, dlg, onClose: null, openRelated, openStories, listAll };
+window.FTX = { el, btn, field, opt, P, show, say, repaint, people, who, when, dlg, onClose: null, openRelated, openStories, listAll, openSuggest, openInvite };
 FT.on('panel', id => { if (id === '#more') menu(); else if (id === '#title') titleExtras(); personExtras(id); showSign(); });
 FT.on('ui', () => { followInvite(); decorate(); tidySuggestions(); if ($('g-more') && !$('g-more').hidden) menu(); repaint(); });
 FT.on('lang', () => { stopsFor = null; if (FT.selected) FT.fillPanel(); repaint(); });

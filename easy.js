@@ -1,0 +1,138 @@
+/* Made for everyone in the family, older relatives first:
+   - tapping a picture opens a simple profile page; the form only opens from its Edit button
+   - a Find button in the toolbar, and a short "How to use" card the first time the site opens */
+(() => {
+'use strict';
+const FT = window.FT, LNG = window.FTLang, KIN = window.FTKin, X = window.FTX;
+const $ = id => document.getElementById(id), el = X.el, P = X.P;
+
+/* ---------- the profile page ---------- */
+const view = $('g-view');
+const fullDate = q => {
+  if (LNG.ar) return LNG.date(q);
+  const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  return (q.m ? M[q.m - 1] + (q.d ? ' ' + q.d : '') : '') + (q.y ? (q.m ? (q.d ? ', ' : ' ') : '') + q.y : '');
+};
+function ageOf(q) {
+  if (!q.y) return 0;
+  const t = new Date(); let a = t.getFullYear() - q.y;
+  if (q.m && (t.getMonth() + 1 < q.m || (t.getMonth() + 1 === q.m && q.d && t.getDate() < q.d))) a--;
+  return a > 0 && a < 125 ? a : 0;
+}
+function row(label, value) {
+  if (!value || (Array.isArray(value) && !value.length)) return null;
+  const v = el('div', { class: 'pv-val', keep: true, dir: 'auto' });
+  [].concat(value).forEach((x, i) => { if (i) v.append(LNG.ar ? '، ' : ', '); v.append(x); });
+  return el('div', { class: 'pv-row' }, el('div', { class: 'pv-lab', text: label }), v);
+}
+const link = id => el('button', { class: 'pv-link', type: 'button', keep: true, text: FT.label(FT.tree.people[id]), onclick: () => FT.openPanel(id) });
+const big = (text, fn, cls) => el('button', { class: 'btn pv-btn' + (cls ? ' ' + cls : ''), type: 'button', text, onclick: fn });
+
+function drawView(id) {
+  view.textContent = '';
+  const T = FT.tree, p = T && T.people[id]; if (!p) return;
+  const g = KIN.graph(T), mine = FT.myProfile(), star = Object.keys(T.people).find(k => T.people[k].featured);
+  const AR = LNG.ar, main = FT.label(p), other = AR ? (p.ar.trim() ? p.name.trim() : '') : p.ar.trim();
+
+  /* photo */
+  const ph = FT.photos[id], frame = el('div', { class: 'pv-photo' });
+  if (ph && ph.data) frame.append(el('img', { src: ph.data, alt: '', style: 'object-position:' + Math.round((p.fx == null ? .5 : p.fx) * 100) + '% ' + Math.round((p.fy == null ? .3 : p.fy) * 100) + '%' }));
+  else frame.append(el('span', { class: 'pv-mono', keep: true, text: (main.trim().charAt(0) || '?').toUpperCase() }));
+
+  /* who they are to you */
+  let rel = '';
+  if (mine && mine === id) rel = P('This is you', 'هذا أنت');
+  else if (!p.pet) {
+    const from = mine || star, r = from && from !== id ? KIN.relate(g, from, id) : null;
+    if (r && mine) rel = AR ? 'صلة القرابة بك: ' + r.arLabel : 'Your ' + r.en.replace(/ \(.*\)$/, '');
+    else if (r && AR) rel = r.arLabel;
+    else rel = AR ? LNG.t(p.role.trim()) : p.role.trim();
+  } else rel = AR ? LNG.t(p.role.trim()) : p.role.trim();
+
+  const head = el('div', { class: 'pv-head' }, frame,
+    el('h3', { class: 'pv-name', keep: true, dir: 'auto', text: main }),
+    other ? el('p', { class: 'pv-other', keep: true, dir: 'auto', text: other }) : null,
+    p.nick.trim() ? el('p', { class: 'pv-nick', keep: true, dir: 'auto', text: /[؀-ۿ]/.test(p.nick) ? '«' + p.nick.trim() + '»' : '“' + p.nick.trim() + '”' }) : null,
+    rel ? el('p', { class: 'pv-rel', keep: true, text: rel }) : null);
+
+  /* the facts */
+  const q = FT.dp(p.born), age = ageOf(q), z = p.pet ? null : LNG.zodiac(q.m, q.d);
+  const born = (q.m || q.y) ? fullDate(q) + (age ? (AR ? ' · العمر ' + LNG.num(age) : ' · ' + age + ' years old') : '') : '';
+  const mate = g.sp[id], mateP = mate && T.people[mate], wedQ = mateP ? FT.dp((mateP.isPartner ? mateP : p).wed) : {};
+  const kids = Object.keys(T.people).filter(k => (g.par[k] || []).includes(id));
+  const parents = (g.par[id] || []).filter(k => k[0] !== '~' && T.people[k]);
+  const facts = el('div', { class: 'pv-facts' },
+    row(P('Birthday', 'تاريخ الميلاد'), born),
+    row(P('Zodiac sign', 'البرج'), z ? LNG.signText(z) : ''),
+    row(P('Born in', 'مكان الميلاد'), LNG.place(p.place.trim())),
+    row(P('Lives in', 'يقيم في'), LNG.place(p.city.trim())),
+    mateP ? row(P('Married to', 'متزوج من'), [link(mate)].concat(wedQ.m || wedQ.y ? [document.createTextNode((AR ? 'منذ ' : 'since ') + fullDate(wedQ))] : [])) : null,
+    row(P('Children', 'الأبناء'), kids.map(link)),
+    row(P('Parents', 'الوالدان'), parents.map(link)));
+  const note = p.note.trim() ? el('div', { class: 'card' }, el('p', { class: 'body', keep: true, dir: 'auto', text: p.note.trim() })) : null;
+
+  /* what you can do from here, biggest first */
+  const acts = el('div', { class: 'pv-acts' }), inn = FT.isIn();
+  if (FT.canEdit(id)) acts.append(big(P('Edit', 'تعديل'), () => FT.edit(), 'gilt'));
+  else if (inn && !p.pet) acts.append(big(P('Suggest a change', 'اقترح تعديلًا'), () => X.openSuggest(id), 'gilt'));
+  if (inn && !p.owner && !p.adminLock && !p.pet && !mine) acts.append(big(P('This is me', 'هذا أنا'), () => $('claim').click()));
+  if (inn) { const n = X.listAll('stories').filter(s => s.pid === id).length; acts.append(big(P('Stories and voices', 'حكايات وأصوات') + (n ? ' (' + LNG.num(n) + ')' : ''), () => X.openStories(id))); }
+  if (!p.pet) acts.append(big(P('How are we related?', 'ما صلة القرابة؟'), () => X.openRelated(id)));
+  if (q.m && q.d && !p.pet) acts.append(big(P('Birthday card', 'بطاقة عيد ميلاد'), () => X.card('birthday', id)));
+  const ck = FT.coupleKey(id); if (ck && T.people[ck] && FT.dp(T.people[ck].wed).m) acts.append(big(P('Anniversary card', 'بطاقة ذكرى الزواج'), () => X.card('wedding', ck)));
+  if (FT.isAdmin() && !p.owner && !p.pet && FT.secret && FT.secret.code) acts.append(big(P('Invite link', 'رابط دعوة'), () => X.openInvite(id)));
+  if (p.owner && !(mine === id)) acts.append(el('p', { class: 'tip', keep: true, text: P('This profile belongs to ', 'هذا الملف يخصّ ') + FT.nameOf(p.owner) + '.' }));
+
+  view.append(head, facts, note || '', acts);
+}
+
+/* ---------- the toolbar: Find, and a quieter set of buttons ---------- */
+const find = el('button', { class: 'tool', id: 'find-btn', type: 'button', text: 'Find someone', onclick: () => { if (FT.tree) FT.openPanel('#find', true); } });
+$('more').before(find);
+const sync = () => { find.disabled = !FT.tree; };
+
+/* ---------- How to use ---------- */
+const HELP = 'family-tree-help-seen';
+const helpD = el('dialog', { class: 'wide xd', id: 'helpd', 'aria-labelledby': 'help-h' });
+document.body.append(helpD);
+function openHelp() {
+  helpD.textContent = '';
+  const steps = [
+    [P('Tap a picture', 'اضغط على أي صورة'), P('to see that person: their birthday, where they live, their family and stories.', 'لرؤية ذلك الشخص: عيد ميلاده ومكان سكنه وعائلته وحكاياته.')],
+    [P('Use + and −', 'استخدم + و −'), P('to make the tree bigger or smaller. On a phone you can also pinch with two fingers.', 'لتكبير الشجرة أو تصغيرها. على الهاتف يمكنك أيضًا استخدام إصبعين.')],
+    [P('Find someone', 'البحث عن شخص'), P('lets you type a name and jump straight to them.', 'تتيح لك كتابة اسم والانتقال إليه مباشرة.')],
+    [P('More', 'المزيد'), P('has birthdays, family news, recipes, the map and the slideshow.', 'فيه أعياد الميلاد وأخبار العائلة والأطباق والخريطة وعرض الصور.')],
+    ['عربي / English', P('switches the whole site between Arabic and English.', 'يبدّل الموقع كله بين العربية والإنجليزية.')]
+  ];
+  const ol = el('ol', { class: 'help-steps' });
+  steps.forEach(s => ol.append(el('li', {}, el('b', { text: s[0] }), ' ', s[1])));
+  helpD.append(el('div', { class: 'xd-head' }, el('h2', { id: 'help-h', text: P('How to use the family tree', 'طريقة استخدام شجرة العائلة') })),
+    el('div', { class: 'xd-body' }, ol, el('button', { class: 'btn gilt pv-btn', type: 'button', text: P('Got it', 'فهمت'), onclick: () => helpD.close() })));
+  if (!helpD.open) helpD.showModal();
+}
+helpD.addEventListener('close', () => { try { localStorage.setItem(HELP, '1'); } catch (e) {} });
+let helpTried = false;
+function firstHelp() {
+  if (helpTried || !FT.tree || !$('gate').hidden) return;
+  helpTried = true;
+  let seen = false; try { seen = !!localStorage.getItem(HELP); } catch (e) { seen = true; }
+  if (!seen) setTimeout(() => { if (!document.querySelector('dialog[open]') && $('gate').hidden) openHelp(); }, 900);
+}
+function menuRows() {
+  const box = $('x-menu'); if (!box) return;
+  if ($('x-help')) { $('x-addrel').hidden = !FT.canShape(); return; }
+  const mk = (id, text, fn) => el('button', { class: 'rowb', id, type: 'button', onclick: fn }, el('span', { class: 'main', text }));
+  box.insertBefore(mk('x-help', P('How to use', 'طريقة الاستخدام'), openHelp), box.firstChild);
+  box.append(mk('x-pic', P('Save a picture of the tree', 'حفظ صورة الشجرة'), () => { if (!$('save').disabled) $('save').click(); }));
+  const add = mk('x-addrel', P('Add an uncle or aunt', 'إضافة عمّ أو خال'), () => FT.openPanel('#add'));
+  add.hidden = !FT.canShape(); box.insertBefore(add, $('x-help').nextSibling);
+}
+
+LNG.add({ 'Find someone': 'البحث عن شخص', 'Profile': 'الملف الشخصي', 'Tap a picture to see that person.': 'اضغط على أي صورة لرؤية ذلك الشخص.',
+  'Show more under each picture: both names, nicknames, birthdays and places': 'إظهار المزيد تحت كل صورة: الاسمان واللقب وتاريخ ومكان الميلاد' });
+
+FT.on('panel', id => { if (id && FT.isPerson(id) && !FT.editing) drawView(id); if (id === '#more') menuRows(); });
+FT.on('ui', () => { sync(); firstHelp(); if (!$('g-more').hidden) menuRows(); if (FT.selected && FT.isPerson(FT.selected) && !FT.editing) drawView(FT.selected); });
+FT.on('lang', () => { if (FT.selected && FT.isPerson(FT.selected) && !FT.editing) drawView(FT.selected); if (helpD.open) openHelp(); });
+Object.assign(X, { openHelp });
+})();

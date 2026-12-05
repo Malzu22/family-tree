@@ -7,7 +7,7 @@ const SG = 34, CG = 30, VG = 104, PADX = 70, PADT = 54, PADB = 86, TITLE_H = 134
 const CARD = { w: 150, h: 172 }, FEAT = { w: 228, h: 262 };
 const FD = '"Cinzel","Amiri","Trajan Pro",Georgia,serif';
 const FS = '"Cormorant Garamond","Amiri","Palatino Linotype",Palatino,Georgia,serif';
-const HINT = 'Tap a person to add a photo or fix a name.';
+const HINT = 'Tap a picture to see that person.';
 const LS = 'family-tree-local-v1';
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const GOLD = ['#fff3c4', '#e4be67', '#8f6722', '#f3d887', '#b08130', '#f8e7ae'], GOLD_INK = ['#fff6d0', '#ecc977', '#b98b36'];
@@ -174,7 +174,7 @@ const myProfile = () => me && tree ? findKey(p => p.owner === me.uid) : null;
 const myName = () => (myMember && myMember.name) || (me && (me.name || me.email.split('@')[0])) || '';
 const nameOf = uid => (members[uid] && members[uid].name) || 'a relative';
 const deny = () => status(isIn() ? 'That part is locked.' : 'Sign in and join the family to change things.', true);
-const hint = () => isIn() ? HINT : 'Looking only. Sign in to add or change things.';
+const hint = () => isIn() || !me ? HINT : 'Looking only. Sign in to add or change things.';
 function computeRole() {
   if (site === undefined) return 'loading';
   if (site === null) return me ? 'setup' : 'out';
@@ -191,7 +191,7 @@ function computeRole() {
 function metaOf(t) {
   const links = {}; let featured = null;
   Object.keys(t.people).forEach(id => { const p = t.people[id]; links[id] = { partner: p.partner, up: p.up, kids: p.kids, sibs: p.sibs }; if (p.featured) featured = id; });
-  return { v: 1, title: t.title, titleAr: t.titleAr || '', theme: t.theme, details: t.details, moments: t.moments, rootId: t.rootId, featured, locked: !!t.locked, links };
+  return { v: 1, title: t.title, titleAr: t.titleAr || '', theme: t.theme, details: t.details, busy: !!t.busy, moments: t.moments, rootId: t.rootId, featured, locked: !!t.locked, links };
 }
 const profileOf = p => PROFILE.reduce((o, k) => (o[k] = p[k], o), {});
 function snap(t) {
@@ -202,7 +202,7 @@ function compose() {
   if (!rMeta || !rPeople) return null;
   const links = rMeta.links && typeof rMeta.links === 'object' ? rMeta.links : {}, people = {};
   Object.keys(links).forEach(id => { const l = links[id] || {}; people[id] = Object.assign({}, rPeople[id] || {}, { partner: l.partner, up: l.up, kids: l.kids, sibs: l.sibs, featured: rMeta.featured === id }); });
-  return sanitize({ title: rMeta.title, titleAr: rMeta.titleAr, theme: rMeta.theme, details: rMeta.details, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, people });
+  return sanitize({ title: rMeta.title, titleAr: rMeta.titleAr, theme: rMeta.theme, details: rMeta.details, busy: rMeta.busy, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, people });
 }
 function sub(key, want, start) { if (want && !subs[key]) subs[key] = start(); else if (!want && subs[key]) { subs[key](); delete subs[key]; } }
 function dropSubs(keys) { keys.forEach(k => { if (subs[k]) { subs[k](); delete subs[k]; } }); }
@@ -379,7 +379,7 @@ function logOps(now) {
   });
   Object.keys(base.people).forEach(id => { if (!(id in now.people)) ev.push({ pid: id, n: who(JSON.parse(base.people[id])), k: 'remove' }); });
   if (now.meta !== base.meta && !ev.length) {
-    const A = JSON.parse(base.meta), B = JSON.parse(now.meta), f = ['title', 'titleAr', 'theme', 'moments', 'locked', 'details'].filter(k => canon(A[k]) !== canon(B[k]));
+    const A = JSON.parse(base.meta), B = JSON.parse(now.meta), f = ['title', 'titleAr', 'theme', 'moments', 'locked', 'details', 'busy'].filter(k => canon(A[k]) !== canon(B[k]));
     ev.push({ pid: '', n: '', k: 'tree', f: f.length ? f : ['order'] });
   }
   if (!ev.length) return [];
@@ -569,7 +569,7 @@ function sanitize(d) {
   const moments = (Array.isArray(d.moments) ? d.moments : []).map(m => m && typeof m === 'object'
     ? { id: str(m.id, 20).replace(/[^\w-]/g, '') || newId(), date: okDate(m.date), text: str(m.text, 140) } : null)
     .filter(m => m && m.date && m.text.trim()).slice(0, 100);
-  return { v: 1, title: str(d.title, 48) || 'Family Tree', titleAr: str(d.titleAr, 48), theme: THEMES[d.theme] ? d.theme : 'onyx', details: d.details !== false, locked: !!d.locked, moments, rootId, people: keep };
+  return { v: 1, title: str(d.title, 48) || 'Family Tree', titleAr: str(d.titleAr, 48), theme: THEMES[d.theme] ? d.theme : 'onyx', details: d.details !== false, busy: d.busy === true, locked: !!d.locked, moments, rootId, people: keep };
 }
 const starter = () => sanitize({ title: 'Our Family', rootId: 'pa', people: {
   pa: { role: 'Father', partner: 'pb', kids: ['pc'] }, pb: { role: 'Mother' }, pc: { role: 'You', featured: true } } });
@@ -614,11 +614,11 @@ function measure(id) {
   const role = AR ? (kinRole(id) || LNG.t(p.role.trim())) : p.role.trim(), feat = p.featured, maxW = feat ? 300 : CARD.w + 14;
   const mk = (t, size, slant, col) => { const italic = slant && !/[\u0600-\u06ff]/.test(t), f = fit(mctx, t, maxW, 500, FS, size, 12, italic); return { lines: f.lines, size: f.size, italic, col, lh: Math.round(f.size * (italic || !/[\u0600-\u06ff]/.test(t) ? 1.2 : 1.45)) }; };
   const pre = [], post = [];
-  if (second) pre.push(mk(second, feat ? 23 : 20, false, 'name'));
+  if (second && tree.busy) pre.push(mk(second, feat ? 23 : 20, false, 'name'));
   const nk = p.nick.trim();
-  if (nk) pre.push(mk(/[\u0600-\u06ff]/.test(nk) ? '«' + nk + '»' : '“' + nk + '”', feat ? 18 : 16, true, 'ghost'));
+  if (nk && tree.busy) pre.push(mk(/[\u0600-\u06ff]/.test(nk) ? '«' + nk + '»' : '“' + nk + '”', feat ? 18 : 16, true, 'ghost'));
   if (name && role) post.push(mk(role, feat ? 19 : 17, true, 'role'));
-  if (tree.details) {
+  if (tree.busy) {
     const b = showDate(p.born), pl = p.place.trim(), bq = dp(p.born), sign = p.pet ? null : LNG.zodiac(bq.m, bq.d);
     if (b || pl) post.push(mk(LNG.born(b, pl, sign), 15, false, 'ghost'));
     if (p.city.trim()) post.push(mk(LNG.lives(p.city.trim()), 15, false, 'ghost'));
@@ -1227,9 +1227,10 @@ function fillPanel() { fillPanel0(); hook('panel', selected); }
 function fillPanel0() {
   if (!selected) return;
   if (!tree && selected !== '#acct') { closePanel(); return; }
-  const show = GROUPS[selected] || 'g-person';
-  ['g-person'].concat(Object.keys(GROUPS).map(k => GROUPS[k])).forEach(g => { $(g).hidden = g !== show; });
-  $('p-title').textContent = TITLES[selected] || 'Edit person'; $('p-back').hidden = !BACK[selected];
+  const viewing = isPerson(selected) && !editing, show = viewing ? 'g-view' : GROUPS[selected] || 'g-person';
+  ['g-person', 'g-view'].concat(Object.keys(GROUPS).map(k => GROUPS[k])).forEach(g => { $(g).hidden = g !== show; });
+  $('p-title').textContent = viewing ? 'Profile' : TITLES[selected] || 'Edit person'; $('p-back').hidden = !BACK[selected] && !(isPerson(selected) && editing);
+  if (viewing) return;
   if (selected === '#title') { if (document.activeElement !== $('f-title')) $('f-title').value = tree.title; $('f-title').disabled = !canShape(); return; }
   if (selected === '#add') {
     const a = tree.people[tree.rootId], b = a.partner && tree.people[a.partner];
@@ -1237,7 +1238,7 @@ function fillPanel0() {
     $('side-b').hidden = !b; if (b) $('side-b').textContent = 'On the side of ' + label(b);
     return;
   }
-  if (selected === '#more') { $('f-details').checked = tree.details; $('f-details').disabled = !canShape(); $('m-backup').hidden = !isAdmin(); return; }
+  if (selected === '#more') { $('f-details').checked = !!tree.busy; $('f-details').disabled = !canShape(); $('m-backup').hidden = !isAdmin(); return; }
   if (selected === '#find') { fillFind(); return; }
   if (selected === '#bdays') { fillBdays(); return; }
   if (selected === '#time') { fillTime(); $('time-add').hidden = !canShape(); return; }
@@ -1251,6 +1252,7 @@ function fillPanel0() {
 function openPanel(id, typeName) {
   if (selected === '#admin' && id !== '#admin' && codeDraft) { saveCode(); codeDraft = false; }
   const fresh = selected !== id;
+  if (fresh || typeName) editing = !!typeName;
   /* some browsers keep the old field focused after a tap elsewhere; let go of it so the fields refill for the new choice */
   if (fresh && panel.contains(document.activeElement) && document.activeElement !== panel) document.activeElement.blur();
   selected = id; armed = false; panel.hidden = false; fillPanel(); renderSoon();
@@ -1408,7 +1410,7 @@ function removeMember(uid) {
 /* ---------- wiring ---------- */
 hits.addEventListener('click', e => { const b = e.target.closest('.hit'); if (!b) return; if (b.dataset.id === '#title' && !canShape()) return; openPanel(b.dataset.id); });
 $('p-close').onclick = $('p-done').onclick = closePanel;
-$('p-back').onclick = () => openPanel(BACK[selected] || '#more');
+$('p-back').onclick = () => { if (isPerson(selected) && editing) { editing = false; fillPanel(); panel.scrollTop = 0; return; } openPanel(BACK[selected] || '#more'); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden && !document.querySelector('dialog[open]')) closePanel(); });
 panel.addEventListener('focusin', e => { if (e.target.matches('#g-person input,#g-person select,#g-person textarea,#f-title')) armed = true; });
 TEXT.forEach(k => $(k[0]).addEventListener('input', () => { if (isPerson(selected) && canEdit(selected)) typed(() => { tree.people[selected][k[1]] = str($(k[0]).value, k[2]); }); }));
@@ -1416,7 +1418,7 @@ bornIn.on(() => { if (isPerson(selected) && canEdit(selected)) typed(() => { tre
 wedIn.on(() => { if (!isPerson(selected)) return; const ck = coupleKey(selected); if (ck && canEdit(ck)) typed(() => { tree.people[ck].wed = wedIn.get(); }); });
 $('f-title').addEventListener('input', () => { if (canShape()) typed(() => { tree.title = str($('f-title').value, 48); }); });
 $('f-main').addEventListener('change', () => { const id = selected, on = $('f-main').checked; if (!isPerson(id) || !canShape()) return; change(() => { Object.keys(tree.people).forEach(k => { tree.people[k].featured = false; }); tree.people[id].featured = on; }); fillPanel(); });
-$('f-details').addEventListener('change', () => { if (canShape()) change(() => { tree.details = $('f-details').checked; }); });
+$('f-details').addEventListener('change', () => { if (canShape()) change(() => { tree.busy = $('f-details').checked; }); });
 $('claim').onclick = () => { const id = selected; if (!isPerson(id) || !isIn() || tree.people[id].owner || tree.people[id].adminLock || myProfile()) return; change(() => { tree.people[id].owner = me.uid; }); fillPanel(); status('This is now your profile. You can lock it so only you can change it.', false, true); };
 $('release').onclick = () => { const id = selected; if (!isPerson(id) || tree.people[id].owner !== me.uid) return; change(() => { tree.people[id].owner = null; tree.people[id].selfLock = false; }); fillPanel(); };
 $('f-selflock').addEventListener('change', () => { const id = selected, on = $('f-selflock').checked; if (!isPerson(id)) return; const p = tree.people[id]; if (!(isAdmin() || (p.owner === me.uid && !p.adminLock))) { fillPanel(); return; } change(() => { tree.people[id].selfLock = on; }); fillPanel(); });
@@ -1518,7 +1520,7 @@ $('a-name').addEventListener('input', () => {
   clearTimeout(nameTimer);
   nameTimer = setTimeout(() => { const name = str($('a-name').value, 50).trim(); if (!name || !isIn() || !myMember) return; be.commit([{ op: 'merge', path: 'members/' + me.uid, data: { name } }]).then(() => status('Name saved'), () => status('Your name did not save. Try again.', true)); }, 700);
 });
-let codeDraft = false;
+let codeDraft = false, editing = false;
 function codeNote(text, bad) { const n = $('ad-code-note'); n.textContent = text; n.classList.toggle('err', !!bad); }
 function saveCode() {
   if (!isAdmin()) return;
@@ -1573,6 +1575,8 @@ window.FT = {
   get selected() { return selected; }, get secret() { return secret; }, get site() { return site; }, get layout() { return L; }, get geo() { return geo; },
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
   isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
+  get editing() { return editing; },
+  edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,
   showDate, dp, newId, fileName, albumList: id => be.list(albumPath(id)), okPhoto, MON, FD, FS
 };

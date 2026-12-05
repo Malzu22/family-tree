@@ -200,7 +200,7 @@ function openJourneys(first) {
       if (m.pts.length >= 2) { const ol = el('ol'); m.pts.forEach(q => ol.append(el('li', { keep: true, dir: 'auto', text: LNG.place(q.t) + (q.y ? ' · ' + LNG.num(q.y) : '') }))); box.append(ol); }
       else box.append(el('p', { class: 'muted', text: P('There is no journey to draw for this person yet. Open their profile and fill in the birthplace, where they live, and the places lived in between.', 'لا توجد رحلة لهذا الشخص بعد. افتح ملفه واملأ مكان الميلاد ومكان السكن وأماكن الإقامة بينهما.') }));
       if (m.lost.length) box.append(el('p', { class: 'muted', keep: true, dir: 'auto', text: P('Not found on the map: ', 'غير موجود على الخريطة: ') + m.lost.join('; ') + P('. Try the nearest large city, then the country.', '. جرّب أقرب مدينة كبيرة ثم البلد.') }));
-      if (FT.canEdit(m.id)) box.append(el('div', { class: 'row' }, btn(P('Edit the places lived', 'تعديل أماكن الإقامة'), () => { X.dlg.close(); FT.openPanel(m.id); setTimeout(() => { const s = $('x-stops'); if (s) s.scrollIntoView({ block: 'center' }); }, 80); })));
+      if (FT.canEdit(m.id)) box.append(el('div', { class: 'row' }, btn(P('Edit the places lived', 'تعديل أماكن الإقامة'), () => { X.dlg.close(); FT.openPanel(m.id); FT.edit(); setTimeout(() => { const s = $('x-stops'); if (s) s.scrollIntoView({ block: 'center' }); }, 80); })));
     }
     jr.base = null; if (!jr.raf) jr.raf = requestAnimationFrame(frame);
   });
@@ -216,7 +216,7 @@ function slideshow() {
   const caption = id => {
     const p = P0[id], main = FT.label(p), other = LNG.ar ? (p.ar.trim() ? p.name.trim() : '') : p.ar.trim(), r = star && star !== id ? KIN.relate(g, star, id) : null;
     const role = LNG.ar ? ((r && r.arLabel) || LNG.t(p.role.trim())) : p.role.trim(), b = FT.showDate(p.born), pl = p.place.trim();
-    return { title: main, sub: [other, p.nick.trim() ? '“' + p.nick.trim() + '”' : '', role].filter(Boolean).join(' · '), more: (b || pl) && FT.tree.details ? LNG.born(b, pl, p.pet ? null : LNG.zodiac(FT.dp(p.born).m, FT.dp(p.born).d)) : '' };
+    return { title: main, sub: [other, p.nick.trim() ? '“' + p.nick.trim() + '”' : '', role].filter(Boolean).join(' · '), more: (b || pl) ? LNG.born(b, pl, p.pet ? null : LNG.zodiac(FT.dp(p.born).m, FT.dp(p.born).d)) : '' };
   };
   order.forEach(id => { const ph = FT.photos[id]; slides.push(Object.assign({ id, src: ph && ph.data ? ph.data : '', letter: FT.label(P0[id]).trim().charAt(0).toUpperCase() }, caption(id))); });
   const root = el('div', { class: 'show', role: 'dialog', 'aria-label': P('Slideshow', 'عرض الصور') }), stage = el('div'), ctl = el('div', { class: 'show-bar' });
