@@ -351,22 +351,68 @@ function buildHits() {
     if (mine) badge(b, 'youb', off + (locked ? 52 : 14), 22, '', 'You');
   });
 }
+/* Drawing the whole family is the slow part, so it only happens when something on the picture changed:
+   opening a person, a dialog, or an echo of our own save leaves the picture as it is. */
+let paintedSig = '', paintLater = 0, paintDue = false, laterT = 0, laterFirst = 0, fontGen = 0, bgCache = null;
+function sceneSig() {
+  const ids = L.members.map(m => m.id);
+  return JSON.stringify(L) + '|' + JSON.stringify(tree) + '|' + (LNG.ar ? 1 : 0) + Object.keys(ART).join() + fontGen + '|' + ids.map(id => { const ph = photos[id]; return ph && ph.img ? ph.at : ''; }).join();
+}
+/* for a burst of changes (typing, photos arriving one by one) draw once things settle, at least every second */
+function renderLater(ms) {
+  const now = Date.now(); if (!laterT) laterFirst = now;
+  clearTimeout(laterT);
+  if (now - laterFirst > 900) { laterT = 0; renderSoon(); return; }
+  laterT = setTimeout(() => { laterT = 0; renderSoon(); }, ms);
+}
 function render() {
   raf = 0;
   $('save').disabled = $('more').disabled = !tree; $('add-rel').disabled = !canShape(); $('undo').hidden = !isIn() || viewAll();
   relButton();
   if (!tree) { stage.hidden = true; return; }
   stage.hidden = false;
+  const t0 = performance.now();
   L = layout();
+  const t1 = performance.now();
   const vw = Math.max(200, viewport.clientWidth - 32), vh = Math.max(200, viewport.clientHeight - 32);
   if (zoomMode === 'fit') { const zf = Math.min(1, vw / L.W), zc = Math.min(zf, vh / L.H); zoom = Math.max(zc, Math.min(zf, .62)); }
   zoom = clamp(zoom, .1, MAXZ);
   stage.style.width = Math.round(L.W * zoom) + 'px'; stage.style.height = Math.round(L.H * zoom) + 'px';
   let k = zoom * (window.devicePixelRatio || 1);
   if (L.W * k * L.H * k > 10e6) k = Math.sqrt(10e6 / (L.W * L.H));
-  cv.width = Math.round(L.W * k); cv.height = Math.round(L.H * k); baseK = cv.width / L.W;
-  const c = cv.getContext('2d'); c.setTransform(cv.width / L.W, 0, 0, cv.height / L.H, 0, 0);
-  scene(c); buildHits(); sharpen();
+  const cw = Math.round(L.W * k), ch = Math.round(L.H * k), sig = sceneSig(), same = sig === paintedSig, sameSize = cw === cv.width && ch === cv.height;
+  let t2 = performance.now();
+  if (!same || !sameSize) {
+    if (same && !paintDue && cv.width > 1) {
+      /* only the size changed: a little smaller (a side panel opening) looks just as good from the sharper picture
+         already drawn; otherwise the picture is stretched at once and drawn sharp when zooming pauses */
+      if (cw <= cv.width && cw * 1.5 >= cv.width) { buildHits(); sharpen(); return; }
+      clearTimeout(paintLater); paintLater = setTimeout(() => { paintLater = 0; paintDue = true; renderSoon(); }, 300);
+      sharp.hidden = true; buildHits(); return;
+    }
+    paintDue = false;
+    clearTimeout(paintLater); paintLater = 0;
+    if (!sameSize) { cv.width = cw; cv.height = ch; }
+    baseK = cv.width / L.W;
+    const c = cv.getContext('2d'); c.save(); c.setTransform(cv.width / L.W, 0, 0, cv.height / L.H, 0, 0);
+    try { scene(c, { bg: backdropFor() }); } finally { c.restore(); }
+    paintedSig = sig;
+    if (window.__ftPerf) c.getImageData(0, 0, 1, 1);
+    t2 = performance.now();
+  }
+  buildHits(); const t3 = performance.now(); sharpen(); if (window.__ftPerf && !sharp.hidden) sharp.getContext('2d').getImageData(0, 0, 1, 1); const t4 = performance.now();
+  if (window.__ftPerf) window.__ftPerf.push({ layout: t1 - t0, scene: same && sameSize ? 0 : t2 - t1, hits: t3 - t2, sharp: t4 - t3, px: cv.width * cv.height, painted: !(same && sameSize) });
+}
+/* the stone, the gold swirl and the cracks behind everyone only change with the size and the colours, so they are kept */
+function backdropFor() {
+  const key = [cv.width, cv.height, L.W, L.H, tree.theme, Object.keys(ART).join(), Math.round(L.focus.x), Math.round(L.focus.y), L.members.length].join('|');
+  if (bgCache && bgCache.key === key) return bgCache.cv;
+  let bw = cv.width, bh = cv.height; const lim = 6e6;
+  if (bw * bh > lim) { const f = Math.sqrt(lim / (bw * bh)); bw = Math.round(bw * f); bh = Math.round(bh * f); }
+  const b = bgCache ? bgCache.cv : document.createElement('canvas'); b.width = bw; b.height = bh;
+  const x = b.getContext('2d'); x.setTransform(bw / L.W, 0, 0, bh / L.H, 0, 0); backdrop(x, L.W, L.H);
+  bgCache = { key, cv: b };
+  return b;
 }
 /* The whole poster is one picture, and a picture that large has a size limit, so close up it would turn soft.
    A second, small picture is drawn over just the part on screen at full sharpness, and redrawn after scrolling or pinching. */
@@ -390,7 +436,7 @@ function sharpen() {
   sharp.width = Math.max(1, Math.round(w * k)); sharp.height = Math.max(1, Math.round(h * k));
   sharp.style.left = x + 'px'; sharp.style.top = y + 'px'; sharp.style.width = w + 'px'; sharp.style.height = h + 'px';
   const c = sharp.getContext('2d'); c.setTransform(zoom * k, 0, 0, zoom * k, -x * k, -y * k);
-  scene(c); sharp.hidden = false;
+  scene(c, { view: { x0: x / zoom, y0: y / zoom, x1: (x + w) / zoom, y1: (y + h) / zoom } }); sharp.hidden = false;
 }
 viewport.addEventListener('scroll', sharpSoon, { passive: true });
 /* hold the left mouse button anywhere on the tree and drag to move around it; a short click still opens a person */
@@ -434,7 +480,7 @@ function reveal(id) {
 }
 
 /* ---------- saving: only the documents this visitor changed are written ---------- */
-function touch() { renderSoon(); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); status('Saving…', false, true); }
+function touch(soft) { if (soft) renderLater(280); else renderSoon(); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); status('Saving…', false, true); }
 function save(extra) {
   clearTimeout(saveTimer); saveTimer = 0;
   if (!tree || !base) return Promise.resolve();
@@ -550,13 +596,13 @@ function logOps(now) {
   return [{ op: 'merge', path: 'members/' + me.uid, data: { log: log.slice(-60) } }];
 }
 function pushUndo() { undo.push(JSON.stringify(tree)); if (undo.length > 40) undo.shift(); $('undo').disabled = false; }
-function typed(fn) { if (armed) { pushUndo(); armed = false; } fn(); touch(); }
+function typed(fn) { if (armed) { pushUndo(); armed = false; } fn(); touch(true); }
 function change(fn) { pushUndo(); fn(); tree = sanitize(tree) || tree; touch(); }
 
 /* ---------- photos ---------- */
 function setPhoto(id, data, at, pending) {
   const img = new Image();
-  img.onload = () => { photos[id] = { data, img, at, pending: !!pending }; renderSoon(); if (selected === id) updateCrop(); };
+  img.onload = () => { photos[id] = { data, img, at, pending: !!pending }; if (pending) renderSoon(); else renderLater(150); if (selected === id) updateCrop(); };
   img.src = data;
 }
 const okPhoto = d => typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(d) && d.length < 360000;
@@ -1222,10 +1268,30 @@ function ribbon(c, t0, small) {
   if ('letterSpacing' in c) c.letterSpacing = '0px';
   c.fillStyle = leaf(c); [[x + w / 2 - tw / 2 - 58, 5], [x + w / 2 + tw / 2 + 58, 4], [x + w / 2 + tw / 2 + 74, 2.4]].forEach(f => fleck(c, f[0], y + h - 6, f[1], rnd));
 }
-function scene(c) {
+function scene(c, o) {
+  o = o || {};
   c.direction = LNG.ar ? 'rtl' : 'ltr';
   T = THEMES[tree.theme] || THEMES.onyx;
-  const W = L.W, H = L.H, rnd = mulberry(9173 + L.members.length * 131);
+  const W = L.W, H = L.H, v = o.view, seen = v ? (x, y, w, h, pad) => x + w + pad > v.x0 && x - pad < v.x1 && y + h + pad > v.y0 && y - pad < v.y1 : () => true;
+  if (o.bg) c.drawImage(o.bg, 0, 0, W, H); else backdrop(c, W, H);
+  const rnd = mulberry(9173 + L.members.length * 131 + 7);
+  ribbon(c);
+  goldWire(c, L.wire, 3.4);
+  (L.links || []).forEach(k => familyLink(c, k));
+  (L.subtitles || []).forEach(t => ribbon(c, t, true));
+
+  L.leaves.forEach(f => { if (seen(f.x, f.y, 0, 0, 60)) goldLeaf(c, f.x, f.y, f.ang, f.s); });
+  c.save(); c.fillStyle = leaf(c); L.joints.forEach(j => { if (seen(j[0], j[1], 0, 0, 40)) fleck(c, j[0], j[1], j[2] * 1.1, rnd); }); c.restore();
+  c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 500, 15, FS, !LNG.ar); c.fillStyle = T.role;
+  L.notes.forEach(n => { if (!seen(n.x, n.y, 0, 0, n.max + 40)) return; const t = c.measureText(n.text).width <= n.max ? n.text : n.short && c.measureText(n.short).width <= n.max ? n.short : ''; if (t) c.fillText(t, n.x, n.y); });
+  /* the main person sits inside the ensō from the painting */
+  if (ART.enso) L.members.filter(m => m.feat).forEach(m => { const d = m.ph * 1.4; c.save(); c.drawImage(ART.enso, m.cx - d / 2, m.py + m.ph * .5 - d / 2, d, d); c.restore(); });
+  L.members.forEach(m => { if (seen(m.x, m.y, m.w, m.h, 80)) member(c, m); });
+  (L.marks || []).forEach(k => medal(c, k.m.px + 4, k.m.py + k.m.ph - 4, k.n));
+}
+/* the stone ground behind the whole family */
+function backdrop(c, W, H) {
+  const rnd = mulberry(9173 + L.members.length * 131);
   c.fillStyle = T.bg; c.fillRect(0, 0, W, H);
   if (ART.paper) {
     c.save(); const pat = c.createPattern(ART.paper, 'repeat');
@@ -1239,19 +1305,6 @@ function scene(c) {
   /* one great brushed swirl of gold behind the whole family */
   if (ART.enso) { c.save(); c.globalAlpha = .36; c.drawImage(ART.enso, W * .03, H * .07, W * .94, H * .88); c.restore(); }
   painted(c, W, H, rnd);
-  ribbon(c);
-  goldWire(c, L.wire, 3.4);
-  (L.links || []).forEach(k => familyLink(c, k));
-  (L.subtitles || []).forEach(t => ribbon(c, t, true));
-
-  L.leaves.forEach(f => goldLeaf(c, f.x, f.y, f.ang, f.s));
-  c.save(); c.fillStyle = leaf(c); L.joints.forEach(j => fleck(c, j[0], j[1], j[2] * 1.1, rnd)); c.restore();
-  c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 500, 15, FS, !LNG.ar); c.fillStyle = T.role;
-  L.notes.forEach(n => { const t = c.measureText(n.text).width <= n.max ? n.text : n.short && c.measureText(n.short).width <= n.max ? n.short : ''; if (t) c.fillText(t, n.x, n.y); });
-  /* the main person sits inside the ensō from the painting */
-  if (ART.enso) L.members.filter(m => m.feat).forEach(m => { const d = m.ph * 1.4; c.save(); c.drawImage(ART.enso, m.cx - d / 2, m.py + m.ph * .5 - d / 2, d, d); c.restore(); });
-  L.members.forEach(m => member(c, m));
-  (L.marks || []).forEach(k => medal(c, k.m.px + 4, k.m.py + k.m.ph - 4, k.n));
 }
 /* the line from someone who married in to their own parents: rounded corners, a dark edge so the branches it crosses
    look cut where it passes, gold leaf with a soft dash, and the family's medal where it arrives */
@@ -1479,33 +1532,36 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 /* the poster can carry a QR code that opens the live tree; a band is added under the family for it */
-const QR_KEY = 'family-tree-qr', QR_BAND = 200;
+const QR_KEY = 'family-tree-qr';
+/* the code grows with the picture so a phone can read it from across the room */
+function qrSize(W) { return Math.round(Math.max(320, Math.min(560, W * .17))); }
+function qrBand(W) { return qrSize(W) + 130; }
 const qrWanted = () => { try { return localStorage.getItem(QR_KEY) !== 'off'; } catch (e) { return true; } };
 const siteLink = () => location.origin + location.pathname.replace(/index\.html$/, '');
 function drawQr(c, W, top) {
   if (typeof window.qrcode !== 'function') return;
   const q = window.qrcode(0, 'M'); q.addData(siteLink()); q.make();
-  const n = q.getModuleCount(), size = 150, cell = size / (n + 4), x0 = W - PADX - size - 34, y0 = top + (QR_BAND - size) / 2 - 18;
+  const n = q.getModuleCount(), size = qrSize(W), cell = size / (n + 4), x0 = W - PADX - size - 34, y0 = top + (qrBand(W) - size) / 2 - 18, f = size / 150;
   /* a cream card edged in gold leaf, dark squares on it so every phone camera can read it */
   c.save();
-  c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 16; c.fillStyle = '#efe2bf'; c.fillRect(x0, y0, size, size); c.shadowBlur = 0; c.shadowColor = 'transparent';
+  c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 16 * f; c.fillStyle = '#efe2bf'; c.fillRect(x0, y0, size, size); c.shadowBlur = 0; c.shadowColor = 'transparent';
   c.fillStyle = '#16110b';
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) c.fillRect(x0 + (k + 2) * cell, y0 + (r + 2) * cell, cell + .35, cell + .35);
-  c.strokeStyle = leaf(c); c.lineWidth = 5; c.strokeRect(x0 - 4, y0 - 4, size + 8, size + 8);
+  c.strokeStyle = leaf(c); c.lineWidth = 4 + 2 * f; c.strokeRect(x0 - 3 - 2 * f, y0 - 3 - 2 * f, size + 6 + 4 * f, size + 6 + 4 * f);
   c.textAlign = LNG.ar ? 'left' : 'right'; c.textBaseline = 'middle'; c.direction = LNG.ar ? 'rtl' : 'ltr';
-  const tx = x0 - 26;
-  font(c, 600, 26, FS); c.fillStyle = leaf(c);
+  const tx = x0 - 22 - 12 * f;
+  font(c, 600, Math.round(22 + 10 * f), FS); c.fillStyle = leaf(c);
   c.textAlign = 'right'; c.direction = 'ltr';
-  c.fillText(LNG.ar ? 'امسح الرمز لفتح شجرة العائلة' : 'Scan to open the family tree', tx, y0 + size / 2 - 22);
-  font(c, 500, 18, FS); c.fillStyle = T.role || '#d9b25f';
-  c.fillText(siteLink().replace(/^https?:\/\//, '').replace(/\/$/, ''), tx, y0 + size / 2 + 14);
+  c.fillText(LNG.ar ? 'امسح الرمز لفتح شجرة العائلة' : 'Scan to open the family tree', tx, y0 + size / 2 - 14 - 12 * f);
+  font(c, 500, Math.round(15 + 7 * f), FS); c.fillStyle = T.role || '#d9b25f';
+  c.fillText(siteLink().replace(/^https?:\/\//, '').replace(/\/$/, ''), tx, y0 + size / 2 + 10 + 9 * f);
   c.restore();
 }
 let lastPrint = false;
 function savePicture(print) {
   if (!L) return;
   lastPrint = !!print;
-  const withQr = qrWanted() && typeof window.qrcode === 'function', H0 = L.H, extra = withQr ? QR_BAND : 0;
+  const withQr = qrWanted() && typeof window.qrcode === 'function', H0 = L.H, extra = withQr ? qrBand(L.W) : 0;
   L.H = H0 + extra;
   const k = Math.min(print ? 4.5 : 2, Math.sqrt((print ? 16.5e6 : 12e6) / (L.W * L.H))), c = document.createElement('canvas');
   c.width = Math.round(L.W * k); c.height = Math.round(L.H * k);
@@ -2044,14 +2100,14 @@ $('confirm-yes').onclick = () => removePerson(selected);
 $('f-file').addEventListener('change', e => { takeFile(e.target.files && e.target.files[0]); e.target.value = ''; });
 $('f-album').addEventListener('change', e => { addAlbum(e.target.files); e.target.value = ''; });
 $('photo-remove').onclick = () => dropPhoto(selected);
-$('f-zoom').addEventListener('input', () => { if (!hasPhoto() || !photoOk(selected)) return; tree.people[selected].z = clamp(+$('f-zoom').value || 1, 1, 3); updateCrop(); touch(); });
+$('f-zoom').addEventListener('input', () => { if (!hasPhoto() || !photoOk(selected)) return; tree.people[selected].z = clamp(+$('f-zoom').value || 1, 1, 3); updateCrop(); touch(true); });
 const crop = $('crop');
 crop.addEventListener('pointerdown', e => { if (!hasPhoto() || !photoOk(selected)) return; const p = tree.people[selected]; drag = { x: e.clientX, y: e.clientY, fx: p.fx, fy: p.fy }; crop.setPointerCapture(e.pointerId); });
 crop.addEventListener('pointermove', e => {
   if (!drag || !hasPhoto()) return; const p = tree.people[selected], d = cropBox();
   if (d.dw - d.fw > 1) p.fx = clamp(drag.fx - (e.clientX - drag.x) / (d.dw - d.fw), 0, 1);
   if (d.dh - d.fh > 1) p.fy = clamp(drag.fy - (e.clientY - drag.y) / (d.dh - d.fh), 0, 1);
-  updateCrop(); renderSoon();
+  updateCrop(); renderLater(120);
 });
 const endDrag = () => { if (drag) { drag = null; touch(); } };
 crop.addEventListener('pointerup', endDrag); crop.addEventListener('pointercancel', endDrag);
@@ -2151,7 +2207,8 @@ $('g-setup').onclick = setup;
 $('gate-out').onclick = () => { gateError(''); be.out(); };
 $('gate-close').onclick = () => { wantGate = false; drawGate(); };
 new ResizeObserver(() => { const b = viewport.offsetWidth + 'x' + viewport.offsetHeight; if (b !== lastBox) { lastBox = b; renderSoon(); if (selected) requestAnimationFrame(updateCrop); } }).observe(viewport);
-if (document.fonts && document.fonts.load) Promise.all(['700 30px Cinzel', '600 24px "Cormorant Garamond"', 'italic 500 18px "Cormorant Garamond"', '400 20px Amiri', '700 26px Amiri'].map(f => document.fonts.load(f).catch(() => {}))).then(renderSoon);
+if (document.fonts && document.fonts.load) Promise.all(['700 30px Cinzel', '600 24px "Cormorant Garamond"', 'italic 500 18px "Cormorant Garamond"', '400 20px Amiri', '700 26px Amiri'].map(f => document.fonts.load(f).catch(() => {}))).then(() => { fontGen++; renderSoon(); });
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', e => { if (!e.fontfaces || e.fontfaces.some(f => /Cinzel|Cormorant|Amiri/.test(f.family))) { fontGen++; renderSoon(); } });
 
 /* ---------- what extras.js builds on ---------- */
 window.FT = {
@@ -2165,7 +2222,7 @@ window.FT = {
   canStartTree: id => { const p = tree && tree.people[id]; return !!p && p.isPartner && !p.pet && !viewAll() && !(mirrorOn && mirrored.has(id)) && !(rMetas && rMetas.tree && rMetas.tree.rootId === id) && !treeOfAnchor(id); }, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
   get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree,
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
-  status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,
+  status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, repaint() { paintedSig = ''; renderSoon(); }, reveal, readPhoto, download, loadGeo, locate, norm,
   paint: { get art() { return ART; }, leaf: c => leaf(c), brush, brushFrame, crack, fleck, mulberry },
   showDate, dp, newId, fileName, albumList: id => be.list(albumPath(id)), okPhoto, MON, FD, FS
 };
