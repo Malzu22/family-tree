@@ -643,9 +643,8 @@ const ids = v => Array.isArray(v) ? v.filter(k => typeof k === 'string').slice(0
 /* "1950 – 2020" for someone who has passed away; without years, a few words of remembrance */
 function lifeYears(p) { const a = dp(p.born).y, b = dp(p.died).y; return a && b ? LNG.num(a) + ' – ' + LNG.num(b) : b ? (LNG.ar ? 'توفي ' : 'd. ') + LNG.num(b) : ''; }
 function memorial(p) {
-  const y = lifeYears(p);
-  if (LNG.ar) return (p.pet ? '' : (p.g === 'f' ? 'رحمها الله' : 'رحمه الله')) + (y ? (p.pet ? '' : ' · ') + y : '');
-  return y || 'In loving memory';
+  if (LNG.ar) return p.pet ? 'في الذاكرة' : p.g === 'f' ? 'رحمها الله' : 'رحمه الله';
+  return 'In loving memory';
 }
 const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s !== '0000-00-00' ? s : '';
 const dp = s => okDate(s) ? { y: +s.slice(0, 4), m: clamp(+s.slice(5, 7), 0, 12), d: clamp(+s.slice(8, 10), 0, 31) } : { y: 0, m: 0, d: 0 };
@@ -780,7 +779,7 @@ function measure(id) {
   if (tree.busy) {
     const b = showDate(p.born), pl = p.place.trim(), bq = dp(p.born), sign = p.pet ? null : LNG.zodiac(bq.m, bq.d);
     if (b || pl) post.push(mk(LNG.born(b, pl, sign), 15, false, 'ghost'));
-    if (p.city.trim()) post.push(mk(LNG.lives(p.city.trim()), 15, false, 'ghost'));
+    if (p.city.trim() && !p.dead) post.push(mk(LNG.lives(p.city.trim()), 15, false, 'ghost'));
   }
   if (feat) {
     const lines = plateLines((name || role || LNG.t('Add name')).toUpperCase());
@@ -1333,7 +1332,7 @@ function locate(text) {
 }
 function drawMap() {
   const P = tree.people, by = {};
-  Object.keys(P).forEach(id => { const t = P[id].city.trim(); if (!t) return; const k = norm(t); (by[k] = by[k] || { label: t, who: [] }).who.push(label(P[id])); });
+  Object.keys(P).forEach(id => { const t = P[id].city.trim(); if (!t || P[id].dead) return; const k = norm(t); (by[k] = by[k] || { label: t, who: [] }).who.push(label(P[id])); });
   const spots = Object.keys(by).map(k => Object.assign(by[k], { at: locate(by[k].label) })), found = spots.filter(s => s.at), lost = spots.filter(s => !s.at);
   $('map-note').textContent = spots.length ? found.length + (found.length === 1 ? ' place' : ' places') + ' on the map. To add more, open a person and fill in “Lives in”.' : 'Nobody has a city yet. Open a person and fill in “Lives in” to place them here.';
   const mc = $('map-cv'), cw = mc.clientWidth || 600, ch = Math.round(cw * .56), r = window.devicePixelRatio || 1, c = mc.getContext('2d');
@@ -1476,6 +1475,7 @@ function fillPerson() {
   TEXT.forEach(k => { const el = $(k[0]); if (document.activeElement !== el) el.value = p[k[1]]; el.disabled = !ok; });
   bornIn.set(p.born); bornIn.off(!ok);
   $('f-dead').checked = !!p.dead; $('f-dead').disabled = !ok; $('died-row').hidden = !p.dead; diedIn.set(p.died); diedIn.off(!ok);
+  $('f-city').closest('.field').hidden = !!p.dead;
   const ck = coupleKey(id); $('wed-row').hidden = !ck; if (ck) { wedIn.set(tree.people[ck].wed); wedIn.off(!canEdit(ck)); }
   $('f-main').checked = p.featured; $('f-main').disabled = !shape; $('f-zoom').disabled = !ok; $('album-add').hidden = !ok;
 
@@ -1876,7 +1876,7 @@ bornIn.on(() => { if (isPerson(selected) && canEdit(selected)) typed(() => { tre
 $('f-dead').addEventListener('change', () => {
   if (!isPerson(selected) || !canEdit(selected)) { deny(); return; }
   const on = $('f-dead').checked; change(() => { const p = tree.people[selected]; p.dead = on; if (!on) p.died = ''; });
-  $('died-row').hidden = !on; if (!on) diedIn.set('');
+  $('died-row').hidden = !on; if (!on) diedIn.set(''); $('f-city').closest('.field').hidden = on;
 });
 diedIn.on(() => { if (isPerson(selected) && canEdit(selected)) typed(() => { const p = tree.people[selected]; p.died = diedIn.get(); if (p.died) p.dead = true; }); });
 wedIn.on(() => { if (!isPerson(selected)) return; const ck = coupleKey(selected); if (ck && canEdit(ck)) typed(() => { tree.people[ck].wed = wedIn.get(); }); });

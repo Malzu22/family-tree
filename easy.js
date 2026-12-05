@@ -83,7 +83,7 @@ function drawView(id) {
     row(P('Passed away', 'تاريخ الوفاة'), died),
     z ? el('div', { class: 'pv-row pv-zrow' }, el('div', { class: 'pv-lab', text: P('Zodiac sign', 'البرج') }), el('div', { class: 'pv-val pv-z' }, LNG.signImg(z, 'pv-zimg'), el('span', { text: LNG.signName(z) }))) : null,
     row(P('Born in', 'مكان الميلاد'), LNG.place(p.place.trim())),
-    row(P('Lives in', 'يقيم في'), LNG.place(p.city.trim())),
+    row(P('Lives in', 'يقيم في'), p.dead ? '' : LNG.place(p.city.trim())),
     mateP ? row(P('Married to', 'متزوج من'), [link(mate)].concat(wedQ.m || wedQ.y ? [document.createTextNode((AR ? 'منذ ' : 'since ') + fullDate(wedQ))] : [])) : null,
     row(P('Children', 'الأبناء'), kids.map(link)),
     row(P('Parents', 'الوالدان'), parents.map(link)));
