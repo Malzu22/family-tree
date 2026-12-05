@@ -87,6 +87,8 @@ function blood(g, a, b) {
 function relate(g, a, b) {
   if (!g.P[a] || !g.P[b] || a === b || g.P[a].pet || g.P[b].pet) return null;
   const s = g.sex[b] || '', sa = g.sp[a], sb = g.sp[b];
+  /* a family friend is close like family, but the tree does not make them a relative */
+  if (g.P[a].friend || g.P[b].friend) return { path: [a, b], sex: s, en: 'family friend', arLabel: pick(s, 'صديق العائلة', 'صديقة العائلة', 'صديق العائلة'), arOf: pick(s, 'صديق', 'صديقة', 'صديق'), arGen: pick(s, 'صديق', 'صديقة', 'صديق') };
   let r = blood(g, a, b);
   if (r) return r;
   if (sa === b) return Object.assign({ path: [a, b], sex: s }, spouse(s));

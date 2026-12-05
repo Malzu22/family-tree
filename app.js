@@ -35,7 +35,7 @@ let lastBox = '', album = { id: null, items: [], loading: false }, viewing = -1,
 let be = null, me = null, site, myMember, members = {}, secret = null, role = 'loading', wantGate = false, newAccount = false;
 let rMeta, rPeople, base = null, shotUrl = '', nameTimer = 0, waitTimer = 0, waited = false, settingUp = false;
 const subs = {}, fetching = {};
-const PROFILE = ['name', 'ar', 'nick', 'role', 'born', 'place', 'city', 'note', 'wed', 'pet', 'fx', 'fy', 'z', 'photoAt', 'owner', 'selfLock', 'adminLock', 'g', 'stops'];
+const PROFILE = ['name', 'ar', 'nick', 'role', 'born', 'place', 'city', 'note', 'wed', 'pet', 'fx', 'fy', 'z', 'photoAt', 'owner', 'selfLock', 'adminLock', 'g', 'stops', 'friend'];
 
 /* ---------- where the data lives ----------
    Both backends speak the same small language: watch a document or a collection, commit a batch of writes,
@@ -102,7 +102,7 @@ function LocalBackend() {
       return admin(u) || (u === id && only(['name', 'log', 'closed', 'suggest', 'posts', 'comments', 'stories', 'recipes'])
         && (!any(['posts', 'comments']) || pm('news', true)) && (!any(['stories']) || pm('stories', true)) && (!any(['recipes']) || pm('recipes', true)));
     }
-    if (o.path === 'meta/tree') return !del && (admin(u) || (inn && !!old && shapeOk && !data.locked));
+    if (col === 'meta') { if (del) return admin(u); return admin(u) || (inn && shapeOk && !data.locked && (id !== 'tree' || !!old)); }
     if (col === 'people') {
       if (admin(u)) return true;
       if (!inn) return false;
@@ -166,7 +166,7 @@ const waiting = () => Object.keys(members).filter(u => members[u] && members[u].
 const isAdmin = () => role === 'admin';
 const isIn = () => role === 'admin' || role === 'member';
 const canRead = () => isIn() || role === 'viewer';
-const canShape = () => !!tree && (role === 'admin' || (role === 'member' && perm('shape') && !tree.locked));
+const canShape = () => !!tree && !viewAll() && (role === 'admin' || (role === 'member' && perm('shape') && !tree.locked));
 const canEdit = id => { const p = tree && tree.people[id]; return !!p && (role === 'admin' || (role === 'member' && !p.adminLock
   && ((p.owner === me.uid && perm('own')) || (!p.selfLock && (perm('others') || perm('shape')) && !tree.locked)))); };
 const canRemove = id => { const p = tree.people[id]; return role === 'admin' || (role === 'member' && perm('shape') && !tree.locked && !p.adminLock && (!p.owner || p.owner === me.uid)); };
@@ -191,18 +191,64 @@ function computeRole() {
 function metaOf(t) {
   const links = {}; let featured = null;
   Object.keys(t.people).forEach(id => { const p = t.people[id]; links[id] = { partner: p.partner, up: p.up, kids: p.kids, sibs: p.sibs }; if (p.featured) featured = id; });
-  return { v: 1, title: t.title, titleAr: t.titleAr || '', theme: t.theme, details: t.details, busy: !!t.busy, moments: t.moments, rootId: t.rootId, featured, locked: !!t.locked, links };
+  return Object.assign({ v: 1, title: t.title, titleAr: t.titleAr || '', theme: t.theme, details: t.details, busy: !!t.busy, moments: t.moments, rootId: t.rootId, featured, locked: !!t.locked, links }, t.anchor ? { anchor: t.anchor } : {});
 }
 const profileOf = p => PROFILE.reduce((o, k) => (o[k] = p[k], o), {});
 function snap(t) {
   const people = {}; Object.keys(t.people).forEach(id => { people[id] = canon(profileOf(t.people[id])); });
   return { meta: canon(metaOf(t)), people };
 }
+function pickMeta() {
+  if (rMetas === undefined) { rMeta = undefined; return; }
+  if (treeId !== 'tree' && treeId !== ALL && !rMetas[treeId]) treeId = 'tree';
+  rMeta = treeId === ALL ? mergedMeta() : rMetas[treeId] || null;
+}
+/* The whole family on one page: the main tree, with each in-law's own family tree joined on beside them.
+   Their brothers and sisters (with their families) stand next to them; parents go above only for the couple at the top. */
+function mergedMeta() {
+  const main = rMetas && rMetas.tree; if (!main) return null;
+  const links = JSON.parse(JSON.stringify(main.links || {})), blankL = () => ({ partner: null, up: null, kids: [], sibs: [] });
+  const t = sanitize({ rootId: main.rootId, people: Object.keys(links).reduce((o, id) => (o[id] = Object.assign({}, links[id]), o), {}) });
+  if (!t) return null;
+  const root = main.rootId, rootMate = t.people[root] && t.people[root].partner;
+  Object.keys(rMetas).filter(k => k !== 'tree' && rMetas[k] && rMetas[k].links).forEach(k => {
+    const T2 = rMetas[k], L2 = T2.links, a = T2.anchor, r2 = T2.rootId;
+    if (!a || !t.people[a] || !L2[r2] || !(t.people[a].isPartner || a === root)) return;
+    const copy = id => { if (links[id] || !L2[id]) return; const l = L2[id]; links[id] = { partner: l.partner || null, up: null, kids: (l.kids || []).slice(), sibs: [] }; if (l.partner) copy(l.partner); (l.kids || []).forEach(copy); };
+    const sibs = (L2[r2].kids || []).filter(x => x !== a && !links[x]);
+    sibs.forEach(copy);
+    links[a] = links[a] || blankL(); links[a].sibs = (links[a].sibs || []).concat(sibs);
+    if ((a === root || a === rootMate) && !links[a].up && !links[r2]) {
+      const mate = L2[r2].partner && !links[L2[r2].partner] ? L2[r2].partner : null;
+      links[r2] = { partner: mate, up: null, kids: [], sibs: [] }; if (mate) links[mate] = blankL(); links[a].up = r2;
+    }
+  });
+  return { v: 1, title: 'The whole family', titleAr: 'العائلة كلها', theme: main.theme, details: main.details, busy: main.busy, moments: main.moments, locked: true, rootId: root, featured: main.featured, links };
+}
+let mirrored = new Set(), mirrorOn = false;
+function overlayHome(links, a) {
+  mirrored = new Set(); mirrorOn = false;
+  const M = rMetas && rMetas.tree && rMetas.tree.links;
+  if (treeId === 'tree' || treeId === ALL || !a || !M || !M[a] || !links[a]) return links;
+  links = Object.assign({}, links); mirrorOn = true;
+  const la = links[a], old = new Set(), walkOld = k => { if (old.has(k) || !links[k]) return; old.add(k); const l = links[k]; if (l.partner) old.add(l.partner); (l.kids || []).forEach(walkOld); };
+  if (la.partner) old.add(la.partner); (la.kids || []).forEach(walkOld);
+  old.forEach(k => { if (k !== a) delete links[k]; });
+  let mate = M[a].partner || null, kids = (M[a].kids || []).slice();
+  if (!mate) { const x = Object.keys(M).find(k => M[k] && M[k].partner === a); if (x) { mate = x; kids = (M[x].kids || []).slice(); } }
+  const bl = () => ({ partner: null, up: null, kids: [], sibs: [] });
+  links[a] = Object.assign({}, la, { partner: mate, kids });
+  if (mate && !links[mate]) { links[mate] = bl(); mirrored.add(mate); }
+  const walk = k => { if (links[k] || !M[k]) return; const q = M[k]; links[k] = { partner: q.partner || null, up: null, kids: (q.kids || []).filter(x => M[x]), sibs: [] }; mirrored.add(k); if (q.partner && !links[q.partner]) { links[q.partner] = bl(); mirrored.add(q.partner); } (q.kids || []).forEach(walk); };
+  kids.forEach(walk);
+  links[a].kids = kids.filter(x => links[x]);
+  return links;
+}
 function compose() {
   if (!rMeta || !rPeople) return null;
-  const links = rMeta.links && typeof rMeta.links === 'object' ? rMeta.links : {}, people = {};
+  const links = overlayHome(rMeta.links && typeof rMeta.links === 'object' ? rMeta.links : {}, rMeta.anchor), people = {};
   Object.keys(links).forEach(id => { const l = links[id] || {}; people[id] = Object.assign({}, rPeople[id] || {}, { partner: l.partner, up: l.up, kids: l.kids, sibs: l.sibs, featured: rMeta.featured === id }); });
-  return sanitize({ title: rMeta.title, titleAr: rMeta.titleAr, theme: rMeta.theme, details: rMeta.details, busy: rMeta.busy, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, people });
+  return sanitize({ title: rMeta.title, titleAr: rMeta.titleAr, theme: rMeta.theme, details: rMeta.details, busy: rMeta.busy, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, anchor: rMeta.anchor, people });
 }
 function sub(key, want, start) { if (want && !subs[key]) subs[key] = start(); else if (!want && subs[key]) { subs[key](); delete subs[key]; } }
 function dropSubs(keys) { keys.forEach(k => { if (subs[k]) { subs[k](); delete subs[k]; } }); }
@@ -211,7 +257,10 @@ function refresh() {
   role = computeRole();
   sub('self', !!me, () => { const uid = me.uid; return be.watchDoc('members/' + uid, d => { if (me && me.uid === uid) { myMember = d; refresh(); } }, () => { delete subs.self; myMember = null; refresh(); }); });
   const read = canRead();
-  sub('meta', read, () => be.watchDoc('meta/tree', d => { rMeta = d; remoteChanged(); }, () => { delete subs.meta; }));
+  /* the list of family trees; while the database still has rules from before there were several, read just the main one */
+  sub('meta', read, () => metaOne
+    ? be.watchDoc('meta/tree', d => { rMetas = d ? { tree: d } : {}; pickMeta(); remoteChanged(); }, () => { delete subs.meta; })
+    : be.watchCol('meta', o => { rMetas = o || {}; pickMeta(); remoteChanged(); }, e => { delete subs.meta; if (e && e.code === 'permission-denied') { metaOne = true; setTimeout(refresh, 0); } }));
   sub('people', read, () => be.watchCol('people', o => { rPeople = o; remoteChanged(); }, () => { delete subs.people; }));
   sub('members', isIn(), () => be.watchCol('members', o => { members = o; ui(); }, () => { delete subs.members; }));
   sub('secret', isAdmin(), () => be.watchDoc('config/secret', d => {
@@ -220,7 +269,7 @@ function refresh() {
     if (isAdmin() && d && typeof d.code === 'string' && d.code !== d.code.toUpperCase()) be.commit([{ op: 'set', path: 'config/secret', data: Object.assign({}, d, { code: d.code.toUpperCase() }) }]).catch(() => {});
     ui();
   }, () => { delete subs.secret; }));
-  if (!read && (tree || rMeta !== undefined)) { tree = null; base = null; rMeta = rPeople = undefined; photos = {}; undo = []; $('undo').disabled = true; if (selected) closePanel(); }
+  if (!read && (tree || rMeta !== undefined)) { tree = null; base = null; rMeta = rPeople = rMetas = undefined; photos = {}; undo = []; $('undo').disabled = true; if (selected) closePanel(); }
   if (isIn()) wantGate = false;
   if (was !== role && role !== 'loading') status(hint());
   ui();
@@ -277,7 +326,8 @@ function buildHits() {
 }
 function render() {
   raf = 0;
-  $('save').disabled = $('more').disabled = !tree; $('add-rel').disabled = !canShape(); $('undo').hidden = !isIn();
+  $('save').disabled = $('more').disabled = !tree; $('add-rel').disabled = !canShape(); $('undo').hidden = !isIn() || viewAll();
+  relButton();
   if (!tree) { stage.hidden = true; return; }
   stage.hidden = false;
   L = layout();
@@ -343,16 +393,16 @@ function save(extra) {
   clearTimeout(saveTimer); saveTimer = 0;
   if (!tree || !base) return Promise.resolve();
   const now = snap(tree), ops = Array.isArray(extra) ? extra.slice() : [];
-  if (now.meta !== base.meta) ops.push({ op: 'set', path: 'meta/tree', data: JSON.parse(now.meta) });
+  if (now.meta !== base.meta && !viewAll()) ops.push({ op: 'set', path: 'meta/' + treeId, data: JSON.parse(now.meta) });
   Object.keys(now.people).forEach(id => { if (now.people[id] !== base.people[id]) ops.push({ op: 'set', path: 'people/' + id, data: lean(id, JSON.parse(now.people[id])) }); });
-  Object.keys(base.people).forEach(id => { if (!(id in now.people)) ops.push({ op: 'del', path: 'photos/' + id }, { op: 'del', path: 'people/' + id }); });
+  if (!viewAll()) Object.keys(base.people).forEach(id => { if (!(id in now.people) && !inOtherTree(id)) ops.push({ op: 'del', path: 'photos/' + id }, { op: 'del', path: 'people/' + id }); });
   if (!ops.length) { status('Saved'); return Promise.resolve(); }
   logOps(now).forEach(o => ops.push(o));
   saving = true;
   return be.commit(ops).then(() => {
     saving = false; base = now;
     /* what was just written is now what the database holds; later deliveries from it will agree */
-    if (rPeople) { rPeople = Object.assign({}, rPeople); ops.forEach(o => { const s = o.path.split('/'); if (o.path === 'meta/tree') rMeta = o.data; else if (s[0] === 'people') { if (o.op === 'del') delete rPeople[s[1]]; else rPeople[s[1]] = o.data; } }); }
+    if (rPeople) { rPeople = Object.assign({}, rPeople); ops.forEach(o => { const s = o.path.split('/'); if (s[0] === 'meta') { rMetas = Object.assign({}, rMetas); if (o.op === 'del') delete rMetas[s[1]]; else rMetas[s[1]] = o.data; if (s[1] === treeId) rMeta = o.data; } else if (s[0] === 'people') { if (o.op === 'del') delete rPeople[s[1]]; else rPeople[s[1]] = o.data; } }); }
     if (!saveTimer) { status('Saved'); remoteChanged(); }
   }, e => {
     saving = false;
@@ -362,6 +412,54 @@ function save(extra) {
   });
 }
 const saveNow = extra => save(extra).catch(() => {});
+const inOtherTree = id => Object.keys(rMetas || {}).some(k => k !== treeId && rMetas[k] && rMetas[k].links && rMetas[k].links[id]);
+function treeList() {
+  return Object.keys(rMetas || {}).filter(k => rMetas[k] && rMetas[k].links).sort((a, b) => a === 'tree' ? -1 : b === 'tree' ? 1 : String(rMetas[a].title).localeCompare(String(rMetas[b].title)))
+    .map(k => ({ id: k, title: rMetas[k].title || 'Family Tree', titleAr: rMetas[k].titleAr || '', anchor: rMetas[k].anchor || null, has: id => !!(rMetas[k].links || {})[id] }));
+}
+/* switch to another family tree, after anything waiting to be saved has gone */
+function showTree(id) {
+  if (id === treeId) return Promise.resolve();
+  return (saveTimer ? save() : Promise.resolve()).catch(() => {}).then(() => {
+    treeId = id; try { localStorage.setItem(TREE_KEY, id); } catch (e) {}
+    tree = null; base = null; undo = []; $('undo').disabled = true; zoomMode = 'fit'; if (selected) closePanel();
+    pickMeta(); remoteChanged(); ui(); viewport.scrollTop = 0; viewport.scrollLeft = 0;
+  });
+}
+/* start the family tree of someone who married in: their parents on top, them among their parents' children,
+   and their own household (husband or wife, children and grandchildren) carried over from the tree on screen */
+function startTree(aid) {
+  const a = tree && tree.people[aid];
+  if (!a || viewAll() || !canShape()) { deny(); return Promise.resolve(); }
+  if (metaOne) { status(isAdmin() ? 'New family trees need the updated database rules first.' : 'New family trees are not ready yet.', true); return Promise.resolve(); }
+  const P = tree.people, id = 't' + newId(), fa = newId(), mo = newId(), links = {}, bl = () => ({ partner: null, up: null, kids: [], sibs: [] });
+  const mate = a.isPartner ? primaryOf(aid) : a.partner, kids = (a.isPartner ? (P[mate] ? P[mate].kids : []) : a.kids).slice();
+  links[fa] = { partner: mo, up: null, kids: [aid], sibs: [] }; links[mo] = bl();
+  links[aid] = { partner: mate || null, up: null, kids, sibs: [] }; if (mate) links[mate] = bl();
+  const walk = k => { if (links[k] || !P[k]) return; const q = P[k]; links[k] = { partner: q.partner || null, up: null, kids: q.kids.slice(), sibs: [] }; if (q.partner) links[q.partner] = links[q.partner] || bl(); q.kids.forEach(walk); };
+  kids.forEach(walk);
+  const rest = t => { const w = String(t || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? w.slice(1).join(' ') : w[0] || ''; };
+  const first = (a.name.trim().split(/\s+/)[0] || label(a)), star = findKey(q => q.featured), starMate = star && P[star].partner;
+  const [rf, rm] = mate && star === aid ? ['Father', 'Mother'] : aid === starMate || (P[mate] && mate === star) ? ['Father-in-law', 'Mother-in-law']
+    : kindOf(aid) === 'rootPartner' ? ['Grandfather', 'Grandmother'] : [first + '’s father', first + '’s mother'];
+  const meta = { v: 1, title: str((rest(a.name) || label(a)) + ' Family', 48), titleAr: a.ar.trim() ? str('عائلة ' + rest(a.ar), 48) : '', theme: tree.theme, details: tree.details, busy: !!tree.busy, moments: [],
+    rootId: fa, featured: star && links[star] && star !== mate ? star : aid, locked: false, links, anchor: aid };
+  return be.commit([
+    { op: 'set', path: 'meta/' + id, data: meta },
+    { op: 'set', path: 'people/' + fa, data: lean(fa, profileOf(blank(rf, { g: 'm' }))) },
+    { op: 'set', path: 'people/' + mo, data: lean(mo, profileOf(blank(rm, { g: 'f' }))) }
+  ]).then(() => {
+    rMetas = Object.assign({}, rMetas, { [id]: meta }); rPeople = Object.assign({}, rPeople, { [fa]: profileOf(blank(rf, { g: 'm' })), [mo]: profileOf(blank(rm, { g: 'f' })) });
+    return showTree(id).then(() => { status('Family tree started. Add their names, then their brothers and sisters.', false, true); setTimeout(() => { if (tree && tree.people[fa]) openPanel(fa, true); }, 300); });
+  }, e => status(e && e.code === 'permission-denied' ? 'Only the admin can start a new family tree.' : 'That did not save. Try again.', true));
+}
+/* the admin removes a whole extra tree; people who are also in another tree stay */
+function dropTree(id) {
+  if (!isAdmin() || id === 'tree' || !rMetas[id]) return Promise.resolve();
+  const L2 = rMetas[id].links || {}, ops = [{ op: 'del', path: 'meta/' + id }];
+  Object.keys(L2).forEach(pid => { if (!Object.keys(rMetas).some(k => k !== id && rMetas[k] && rMetas[k].links && rMetas[k].links[pid])) ops.push({ op: 'del', path: 'photos/' + pid }, { op: 'del', path: 'people/' + pid }); });
+  return (treeId === id ? showTree('tree') : Promise.resolve()).then(() => be.commit(ops)).then(() => status('Removed'), () => status('That did not save. Try again.', true));
+}
 /* a field this profile never had, still empty, is not written: the database then sees only what really changed */
 function lean(id, d) {
   const raw = rPeople && rPeople[id];
@@ -503,7 +601,7 @@ const ids = v => Array.isArray(v) ? v.filter(k => typeof k === 'string').slice(0
 const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s !== '0000-00-00' ? s : '';
 const dp = s => okDate(s) ? { y: +s.slice(0, 4), m: clamp(+s.slice(5, 7), 0, 12), d: clamp(+s.slice(8, 10), 0, 31) } : { y: 0, m: 0, d: 0 };
 const showDate = s => { const q = dp(s); if (LNG.ar) return LNG.date(q); const md = q.m ? MON[q.m - 1] + (q.d ? ' ' + q.d : '') : ''; return md + (q.y ? (md ? (q.d ? ', ' : ' ') : '') + q.y : ''); };
-const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [] }, extra);
+const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [], friend: false }, extra);
 const newId = () => 'p' + Math.random().toString(36).slice(2, 10);
 const label = p => (LNG.ar && p.ar.trim()) || p.name.trim() || p.role.trim() || 'this person';
 const findKey = fn => Object.keys(tree.people).find(k => fn(tree.people[k])) || null;
@@ -543,7 +641,7 @@ function sanitize(d) {
       partner: typeof p.partner === 'string' ? p.partner : null, up: typeof p.up === 'string' ? p.up : null,
       kids: ids(p.kids), sibs: ids(p.sibs), fx: num(p.fx, .5, 0, 1), fy: num(p.fy, .3, 0, 1), z: num(p.z, 1, 1, 3),
       photoAt: num(p.photoAt, 0, 0, 9e15), owner: typeof p.owner === 'string' && p.owner ? p.owner.slice(0, 128) : null, selfLock: !!p.selfLock, adminLock: !!p.adminLock,
-      g: p.g === 'm' || p.g === 'f' ? p.g : '',
+      g: p.g === 'm' || p.g === 'f' ? p.g : '', friend: !!p.friend,
       stops: (Array.isArray(p.stops) ? p.stops : []).map(x => x && typeof x === 'object' ? { p: str(x.p, 50), y: num(x.y, 0, 0, 2200) } : null).filter(x => x && x.p.trim()).slice(0, 10)
     };
   }
@@ -569,7 +667,7 @@ function sanitize(d) {
   const moments = (Array.isArray(d.moments) ? d.moments : []).map(m => m && typeof m === 'object'
     ? { id: str(m.id, 20).replace(/[^\w-]/g, '') || newId(), date: okDate(m.date), text: str(m.text, 140) } : null)
     .filter(m => m && m.date && m.text.trim()).slice(0, 100);
-  return { v: 1, title: str(d.title, 48) || 'Family Tree', titleAr: str(d.titleAr, 48), theme: THEMES[d.theme] ? d.theme : 'onyx', details: d.details !== false, busy: d.busy === true, locked: !!d.locked, moments, rootId, people: keep };
+  return { v: 1, title: str(d.title, 48) || 'Family Tree', titleAr: str(d.titleAr, 48), theme: THEMES[d.theme] ? d.theme : 'onyx', details: d.details !== false, busy: d.busy === true, locked: !!d.locked, moments, rootId, anchor: typeof d.anchor === 'string' && keep[d.anchor] ? d.anchor : null, people: keep };
 }
 const starter = () => sanitize({ title: 'Our Family', rootId: 'pa', people: {
   pa: { role: 'Father', partner: 'pb', kids: ['pc'] }, pb: { role: 'Mother' }, pc: { role: 'You', featured: true } } });
@@ -723,7 +821,8 @@ function layout() {
   groups.forEach(g => {
     if (g.up) { link(g.up.members[0], g.up.members[1], y0 + upH, g.ms); return; }
     if (g.ms.length < 2) return;
-    const xs = g.ms.map(m => m.cx), by = g.top - 24;
+    /* below the top row a parents' bar already runs at this height, so an in-law's brothers and sisters get their own lower bracket */
+    const xs = g.ms.map(m => m.cx), by = g.top - (g.top > rowY[0] + 1 ? 10 : 24);
     segs.push([Math.min(...xs), by, Math.max(...xs), by]);
     g.ms.forEach(m => { segs.push([m.cx, by, m.cx, m.y - 4]); joints.push([m.cx, m.y - 1, 5]); });
   });
@@ -1150,11 +1249,20 @@ function fillPerson() {
   const list = kind === 'kid' ? tree.people[parentOf(id)].kids : kind === 'sib' ? tree.people[sibOwner(id)].sibs : [], i = list.indexOf(id);
   $('shape-box').hidden = !shape;
   $('add-spouse').hidden = p.isPartner || !!p.partner;
-  $('add-child').hidden = $('add-sibling').hidden = upish;
+  $('add-child').hidden = $('add-sibling').hidden = $('add-friend').hidden = $('add-pet').hidden = upish;
+  if (p.pet) $('add-child').hidden = $('add-pet').hidden = $('add-spouse').hidden = true;
+  const home = mirrorOn && mirrored.has(id), anchor = mirrorOn && tree.anchor === id, mainT = rMetas && rMetas.tree, an = tree.anchor && tree.people[tree.anchor];
+  if (anchor) $('add-child').hidden = $('add-pet').hidden = $('add-spouse').hidden = true;
+  if (home) ['add-spouse', 'add-child', 'add-sibling', 'add-friend', 'add-pet', 'add-parents', 'move-left', 'move-right'].forEach(k => { $(k).hidden = true; });
+  const hn = $('home-note'); hn.hidden = !(home || anchor);
+  if (!hn.hidden) {
+    const who = an ? (an.name.trim().split(/\s+/)[0] || label(an)) : '', whoA = an ? (an.ar.trim().split(/\s+/)[0] || who) : '', mt = mainT ? mainT.title : '', mtA = mainT ? mainT.titleAr || mt : '';
+    hn.textContent = LNG.ar ? 'أبناء ' + whoA + ' وأحفاده يُضافون في شجرة ' + mtA + '، وكل تغيير هناك يظهر هنا أيضًا.' : who + '’s children and grandchildren are added on the ' + mt + ' tree. Changes there show here too.';
+  }
   $('add-parents').hidden = !((kind === 'root' || kind === 'rootPartner') && !p.up);
   $('move-left').hidden = $('move-right').hidden = list.length < 2;
   $('move-left').disabled = i <= 0; $('move-right').disabled = i < 0 || i >= list.length - 1;
-  $('remove').disabled = kind === 'root'; $('remove').hidden = kind !== 'root' && !canRemove(id); $('remove-note').hidden = kind !== 'root'; $('confirm').hidden = true;
+  $('remove').disabled = kind === 'root'; $('remove').hidden = (kind !== 'root' && !canRemove(id)) || home || anchor; $('remove-note').hidden = kind !== 'root'; $('confirm').hidden = true;
   updateCrop();
 }
 function fillAcct() {
@@ -1264,6 +1372,10 @@ function addPerson(kind, target) {
     const P = tree.people;
     if (kind === 'spouse') { P[id] = blank('Spouse'); p.partner = id; }
     else if (kind === 'child') { const owner = p.isPartner ? primaryOf(sel) : sel; P[id] = blank(childRole(owner)); P[owner].kids.push(id); }
+    else if (kind === 'pet') { const owner = p.isPartner ? primaryOf(sel) : sel; P[id] = blank('Pet', { pet: true }); P[owner].kids.push(id); }
+    else if (kind === 'friend' && k === 'kid') { P[id] = blank('Family friend', { friend: true }); const a = P[parentOf(sel)].kids; a.splice(a.indexOf(sel) + 1, 0, id); }
+    else if (kind === 'friend' && k === 'sib') { P[id] = blank('Family friend', { friend: true }); const o = sibOwner(sel), a = P[o].sibs; a.splice(a.indexOf(sel) + 1, 0, id); }
+    else if (kind === 'friend') { P[id] = blank('Family friend', { friend: true }); p.sibs.push(id); }
     else if (kind === 'parents') { const gm = newId(); P[gm] = blank('Grandmother'); P[id] = blank('Grandfather', { partner: gm }); p.up = id; }
     else if (k === 'kid') { P[id] = blank('Brother or sister'); const a = P[parentOf(sel)].kids; a.splice(a.indexOf(sel) + 1, 0, id); }
     else if (k === 'sib') { const o = sibOwner(sel), ko = kindOf(o); P[id] = blank(ko === 'root' || ko === 'rootPartner' ? 'Uncle or aunt' : 'Brother or sister'); const a = P[o].sibs; a.splice(a.indexOf(sel) + 1, 0, id); }
@@ -1413,7 +1525,18 @@ $('add-spouse').onclick = () => addPerson('spouse');
 $('add-child').onclick = () => addPerson('child');
 $('add-sibling').onclick = () => addPerson('sibling');
 $('add-parents').onclick = () => addPerson('parents');
-$('add-rel').onclick = () => openPanel('#add');
+$('add-friend').onclick = () => addPerson('friend');
+$('add-pet').onclick = () => addPerson('pet');
+let relMode = '';
+function relButton() {
+  const b = $('add-rel'), an = tree && tree.anchor && tree.people[tree.anchor];
+  const mode = viewAll() ? 'none' : an && treeId !== 'tree' ? 'sib:' + (LNG.ar ? 'ar:' + (an.ar.trim().split(/\s+/)[0] || label(an)) : an.name.trim().split(/\s+/)[0] || label(an)) : 'main';
+  if (mode === relMode) return; relMode = mode;
+  b.hidden = mode === 'none';
+  if (mode.startsWith('sib:')) { b.dataset.keep = '1'; const n = mode.replace(/^sib:(ar:)?/, ''); b.textContent = LNG.ar ? 'إضافة أخ أو أخت ل' + n : 'Add ' + n + '’s brother or sister'; }
+  else if (mode === 'main') { delete b.dataset.keep; b.textContent = 'Add uncle or aunt'; }
+}
+$('add-rel').onclick = () => { if (treeId !== 'tree' && tree && tree.anchor && tree.people[tree.anchor]) addPerson('sibling', tree.anchor); else openPanel('#add'); };
 $('more').onclick = () => openPanel('#more');
 $('side-a').onclick = () => addPerson('sibling', tree.rootId);
 $('side-b').onclick = () => addPerson('sibling', tree.people[tree.rootId].partner);
@@ -1506,6 +1629,11 @@ $('a-name').addEventListener('input', () => {
   nameTimer = setTimeout(() => { const name = str($('a-name').value, 50).trim(); if (!name || !isIn() || !myMember) return; be.commit([{ op: 'merge', path: 'members/' + me.uid, data: { name } }]).then(() => status('Name saved'), () => status('Your name did not save. Try again.', true)); }, 700);
 });
 let codeDraft = false, editing = false;
+/* several family trees can share one set of people: each tree is its own meta document with its own links */
+const ALL = '*all', TREE_KEY = 'family-tree-current';
+let treeId = 'tree', rMetas, metaOne = false;
+try { treeId = localStorage.getItem(TREE_KEY) || 'tree'; } catch (e) {}
+const viewAll = () => treeId === ALL;
 function codeNote(text, bad) { const n = $('ad-code-note'); n.textContent = text; n.classList.toggle('err', !!bad); }
 function saveCode() {
   if (!isAdmin()) return;
@@ -1561,6 +1689,7 @@ window.FT = {
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
   isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
   get editing() { return editing; },
+  get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree,
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,
   paint: { get art() { return ART; }, leaf: c => leaf(c), brush, brushFrame, crack, fleck, mulberry },
@@ -1583,7 +1712,7 @@ LNG.onChange(() => { if (!be) return; if (selected) fillPanel(); if (!$('status'
   be.onUser(u => {
     const changed = (u && u.uid) !== (me && me.uid);
     me = u;
-    if (changed) { dropSubs(['self', 'meta', 'people', 'members', 'secret']); myMember = undefined; members = {}; secret = null; codeDraft = false; rMeta = rPeople = undefined; if (!u) wantGate = false; }
+    if (changed) { dropSubs(['self', 'meta', 'people', 'members', 'secret']); myMember = undefined; members = {}; secret = null; codeDraft = false; rMetas = undefined; rMeta = rPeople = undefined; if (!u) wantGate = false; }
     refresh();
   });
   be.watchDoc('config/site', d => { site = d; refresh(); }, () => { site = null; refresh(); });

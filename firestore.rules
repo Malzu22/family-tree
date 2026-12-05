@@ -5,7 +5,8 @@ rules_version = '2';
 //                    and "perms": what relatives may do (own, others, shape, news, stories, recipes)
 //   config/secret    the family code (admin only)
 //   members/{uid}    one document per relative; also holds their own news, comments, stories, recipes and suggestions
-//   meta/tree        the shape of the tree: who is linked to whom, title, colors, moments
+//   meta/tree        the shape of the main tree: who is linked to whom, title, colors, moments
+//   meta/{id}        another family's tree (an in-law's family), sharing the same people
 //   people/{id}      one profile per person, with its owner and its two locks
 //                    (people/m_{uid} is a hidden profile that gives each relative an album for their news and voice photos)
 //   photos/{id}      the frame photo of that person
@@ -72,10 +73,12 @@ service cloud.firestore {
       allow delete: if isAdmin() || (signedIn() && uid() == member);
     }
 
-    match /meta/tree {
+    // meta/tree is the main family tree; meta/{other} are the trees of families who married in
+    match /meta/{tid} {
       allow read: if canRead();
-      allow create: if isAdmin();
+      allow create: if isAdmin() || (isMember() && shapeOk() && tid != 'tree');
       allow update: if isAdmin() || (isMember() && shapeOk() && request.resource.data.get('locked', false) != true);
+      allow delete: if isAdmin();
     }
 
     match /people/{pid} {

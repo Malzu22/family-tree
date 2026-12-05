@@ -47,7 +47,12 @@ function drawView(id) {
     if (r && mine) rel = AR ? 'صلة القرابة بك: ' + r.arLabel : 'Your ' + r.en.replace(/ \(.*\)$/, '');
     else if (r && AR) rel = r.arLabel;
     else rel = AR ? LNG.t(p.role.trim()) : p.role.trim();
-  } else rel = AR ? LNG.t(p.role.trim()) : p.role.trim();
+  } else {
+    /* a pet belongs to whoever it hangs under */
+    const T = FT.tree.people, o = Object.keys(T).find(k => T[k].kids.includes(id)), q = o && T[o], mate = q && q.partner && T[q.partner];
+    const nm = (x, ar) => (ar ? x.ar.trim() || x.name.trim() : x.name.trim()).split(/\s+/)[0] || FT.label(x);
+    rel = q ? (AR ? 'حيوان ' + nm(q, 1) + (mate ? ' و' + nm(mate, 1) : '') + ' الأليف' : nm(q) + (mate ? ' and ' + nm(mate) : '') + '’s pet') : AR ? LNG.t(p.role.trim()) : p.role.trim();
+  }
 
   const head = el('div', { class: 'pv-head' }, frame,
     el('h3', { class: 'pv-name', keep: true, dir: 'auto', text: main }),
@@ -81,6 +86,11 @@ function drawView(id) {
   if (q.m && q.d && !p.pet) acts.append(big(P('Birthday card', 'بطاقة عيد ميلاد'), () => X.card('birthday', id)));
   const ck = FT.coupleKey(id); if (ck && T.people[ck] && FT.dp(T.people[ck].wed).m) acts.append(big(P('Anniversary card', 'بطاقة ذكرى الزواج'), () => X.card('wedding', ck)));
   if (FT.isAdmin() && !p.owner && !p.pet && FT.secret && FT.secret.code) acts.append(big(P('Invite link', 'رابط دعوة'), () => X.openInvite(id)));
+  FT.treeList().filter(t => t.id !== FT.treeId && t.has(id)).reverse().forEach(t => acts.prepend(big(P('Open the ' + t.title + ' tree', 'افتح شجرة ' + (t.titleAr || t.title)), () => FT.showTree(t.id))));
+  if (!FT.viewAll() && FT.canShape() && p.isPartner && !p.pet && !FT.treeList().some(t => t.anchor === id)) {
+    const fn = (p.name.trim().split(/\s+/)[0] || main), fa = (p.ar.trim().split(/\s+/)[0] || main);
+    acts.append(big(P('Start ' + fn + '’s family tree', 'ابدأ شجرة عائلة ' + fa), () => FT.startTree(id)));
+  }
   if (FT.canShape() && !p.featured && !p.pet) acts.append(big(P('Make this the main person', 'اجعله الشخص الرئيسي'), () => FT.change(() => { Object.keys(FT.tree.people).forEach(k => { FT.tree.people[k].featured = false; }); FT.tree.people[id].featured = true; })));
   if (p.owner && !(mine === id)) acts.append(el('p', { class: 'tip', keep: true, text: P('This profile belongs to ', 'هذا الملف يخصّ ') + FT.nameOf(p.owner) + '.' }));
 
@@ -90,7 +100,14 @@ function drawView(id) {
 /* ---------- the toolbar: Find, and a quieter set of buttons ---------- */
 const find = el('button', { class: 'tool', id: 'find-btn', type: 'button', text: 'Find someone', onclick: () => { if (FT.tree) FT.openPanel('#find', true); } });
 $('more').before(find);
-const sync = () => { find.disabled = !FT.tree; };
+const home = el('button', { class: 'tool gilt', id: 'home-tree', type: 'button', onclick: () => FT.showTree('tree') }); home.hidden = true;
+$('undo').before(home);
+const sync = () => {
+  find.disabled = !FT.tree;
+  const main = FT.treeList().find(t => t.id === 'tree');
+  home.hidden = FT.treeId === 'tree' || !main;
+  if (main) home.textContent = (LNG.ar ? '→ ' : '← ') + (LNG.ar && main.titleAr ? main.titleAr : main.title);
+};
 
 /* ---------- How to use ---------- */
 const HELP = 'family-tree-help-seen';
@@ -103,6 +120,7 @@ function openHelp() {
     [P('Use + and −', 'استخدم + و −'), P('to make the tree bigger or smaller. On a phone you can also pinch with two fingers.', 'لتكبير الشجرة أو تصغيرها. على الهاتف يمكنك أيضًا استخدام إصبعين.')],
     [P('Find someone', 'البحث عن شخص'), P('lets you type a name and jump straight to them.', 'تتيح لك كتابة اسم والانتقال إليه مباشرة.')],
     [P('More', 'المزيد'), P('has birthdays, family news, recipes, the map and the slideshow.', 'فيه أعياد الميلاد وأخبار العائلة والأطباق والخريطة وعرض الصور.')],
+    [P('Family trees', 'أشجار العائلة'), P('in More shows each side of the family on its own: a mother’s family, a wife’s family. “The whole family” puts them all together.', 'في «المزيد» تعرض كل جانب من العائلة وحده: عائلة الأم، عائلة الزوجة. و«العائلة كلها» تجمعهم معًا.')],
     ['عربي / English', P('switches the whole site between Arabic and English.', 'يبدّل الموقع كله بين العربية والإنجليزية.')]
   ];
   const ol = el('ol', { class: 'help-steps' });
@@ -119,9 +137,23 @@ function firstHelp() {
   let seen = false; try { seen = !!localStorage.getItem(HELP); } catch (e) { seen = true; }
   if (!seen) setTimeout(() => { if (!document.querySelector('dialog[open]') && $('gate').hidden) openHelp(); }, 900);
 }
+function treeRows(box) {
+  const list = FT.treeList(); if (!FT.tree || list.length < 2) return;
+  const wrap = el('div', { id: 'x-trees', class: 'group' }, el('h3', { text: P('Family trees', 'أشجار العائلة') }));
+  const row = (id, text, here) => { const b = el('button', { class: 'rowb', type: 'button', onclick: () => { if (!here) FT.showTree(id); } }, el('span', { class: 'main', keep: true, text })); if (here) { b.setAttribute('aria-current', 'true'); b.append(el('small', { text: P('You are here', 'أنت هنا') })); } wrap.append(b); };
+  list.forEach(t => row(t.id, LNG.ar && t.titleAr ? t.titleAr : t.title, t.id === FT.treeId));
+  row(FT.ALL, P('The whole family, all trees together', 'العائلة كلها، كل الأشجار معًا'), FT.viewAll());
+  if (FT.isAdmin() && FT.treeId !== 'tree' && !FT.viewAll()) {
+    const b = el('button', { class: 'btn danger', type: 'button', text: P('Remove this tree', 'حذف هذه الشجرة') });
+    b.onclick = () => { if (b.dataset.sure) FT.dropTree(FT.treeId); else { b.dataset.sure = '1'; b.textContent = P('Tap again to remove this tree', 'اضغط مرة أخرى لحذف هذه الشجرة'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = P('Remove this tree', 'حذف هذه الشجرة'); } }, 4000); } };
+    wrap.append(b);
+  }
+  box.insertBefore(wrap, box.firstChild);
+}
 function menuRows() {
   const box = $('x-menu'); if (!box) return;
-  if ($('x-help')) { $('x-addrel').hidden = !FT.canShape(); return; }
+  if ($('x-help')) { $('x-addrel').hidden = !FT.canShape() || FT.treeId !== 'tree'; const old = $('x-trees'); if (old) old.remove(); treeRows(box); return; }
+  treeRows(box);
   const mk = (id, text, fn) => el('button', { class: 'rowb', id, type: 'button', onclick: fn }, el('span', { class: 'main', text }));
   box.insertBefore(mk('x-help', P('How to use', 'طريقة الاستخدام'), openHelp), box.firstChild);
   box.append(mk('x-pic', P('Save a picture of the tree', 'حفظ صورة الشجرة'), () => { if (!$('save').disabled) $('save').click(); }));
@@ -129,7 +161,12 @@ function menuRows() {
   add.hidden = !FT.canShape(); box.insertBefore(add, $('x-help').nextSibling);
 }
 
-LNG.add({ 'Find someone': 'البحث عن شخص', 'Profile': 'الملف الشخصي', 'Tap a picture to see that person.': 'اضغط على أي صورة لرؤية ذلك الشخص.',
+LNG.add({ 'Add family friend': 'إضافة صديق للعائلة', 'Add pet': 'إضافة حيوان أليف', 'Pet': 'حيوان أليف', 'Family friend': 'صديق العائلة',
+  'Father-in-law': 'والد الزوج / الزوجة', 'Mother-in-law': 'والدة الزوج / الزوجة', 'The whole family': 'العائلة كلها', 'Removed': 'تم الحذف',
+  'New family trees need the updated database rules first.': 'الأشجار الجديدة تحتاج إلى تحديث قواعد قاعدة البيانات أولًا.', 'New family trees are not ready yet.': 'الأشجار الجديدة ليست جاهزة بعد.',
+  'Family tree started. Add their names, then their brothers and sisters.': 'بدأت الشجرة. أضف الأسماء ثم الإخوة والأخوات.',
+  'Only the admin can start a new family tree.': 'المشرف وحده يستطيع بدء شجرة جديدة.',
+  'Find someone': 'البحث عن شخص', 'Profile': 'الملف الشخصي', 'Tap a picture to see that person.': 'اضغط على أي صورة لرؤية ذلك الشخص.',
   'Show more under each picture: both names, nicknames, birthdays and places': 'إظهار المزيد تحت كل صورة: الاسمان واللقب وتاريخ ومكان الميلاد' });
 
 function bdayFigures() {

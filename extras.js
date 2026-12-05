@@ -443,6 +443,10 @@ function personExtras(id) {
   stopsFor = id; stopsDraft = (p.stops || []).map(s => ({ p: s.p, y: s.y })); fields.textContent = '';
   const sel = el('select', { id: 'x-g', disabled: !ok, onchange: () => FT.change(() => { FT.tree.people[id].g = sel.value; }) }, opt('', P('Not set', 'غير محدد')), opt('m', P('Man', 'ذكر')), opt('f', P('Woman', 'أنثى'))); sel.value = p.g || '';
   if (!p.pet) fields.append(field(P('Man or woman', 'ذكر أم أنثى'), sel));
+  if (!p.pet) {
+    const fr = el('input', { type: 'checkbox', id: 'x-friend', disabled: !ok, checked: !!p.friend, onchange: () => FT.change(() => { FT.tree.people[id].friend = fr.checked; }) });
+    fields.append(el('label', { class: 'check' }, fr, ' ' + P('Family friend: close like family, not related by blood', 'صديق العائلة: قريب كالأهل لكنه ليس من الأقارب')));
+  }
   const rows = el('div', { class: 'stops', id: 'x-stops' });
   const commit = () => FT.typed(() => { FT.tree.people[id].stops = stopsDraft.filter(s => s.p.trim()).map(s => ({ p: s.p.slice(0, 50), y: Math.min(2200, Math.max(0, Math.round(+s.y || 0))) })).slice(0, 10); });
   const draw = focus => {
