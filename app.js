@@ -1177,7 +1177,8 @@ function fillAcct() {
 }
 function fillAdmin() {
   if (!isAdmin()) { closePanel(); return; }
-  if (document.activeElement !== $('ad-code')) $('ad-code').value = secret ? secret.code : '';
+  /* a code the admin is still typing is never replaced by the saved one */
+  if (document.activeElement !== $('ad-code') && !codeDraft) $('ad-code').value = secret ? secret.code : '';
   $('ad-public').checked = !!site.publicView; $('ad-lock').checked = !!tree.locked; $('ad-approve').checked = needApproval();
   Object.keys(PERM).forEach(k => { $('pm-' + k).checked = perm(k); });
   $('pm-others').disabled = perm('shape'); if (perm('shape')) $('pm-others').checked = true;
@@ -1242,6 +1243,7 @@ function fillPanel0() {
   fillPerson();
 }
 function openPanel(id, typeName) {
+  if (selected === '#admin' && id !== '#admin' && codeDraft) { saveCode(); codeDraft = false; }
   const fresh = selected !== id;
   /* some browsers keep the old field focused after a tap elsewhere; let go of it so the fields refill for the new choice */
   if (fresh && panel.contains(document.activeElement) && document.activeElement !== panel) document.activeElement.blur();
@@ -1257,7 +1259,10 @@ function openPanel(id, typeName) {
     if (typeName) { const f = $(id === '#title' ? 'f-title' : id === '#find' ? 'f-find' : 'f-name'); f.focus(); f.select(); }
   }));
 }
-function closePanel() { selected = null; panel.hidden = true; renderSoon(); hook('panel', null); }
+function closePanel() {
+  if (selected === '#admin' && codeDraft) { saveCode(); codeDraft = false; }
+  selected = null; panel.hidden = true; renderSoon(); hook('panel', null);
+}
 function addPerson(kind, target) {
   const sel = target || selected, p = tree.people[sel]; if (!p) return;
   if (!canShape()) { deny(); return; }
@@ -1507,11 +1512,21 @@ $('a-name').addEventListener('input', () => {
   clearTimeout(nameTimer);
   nameTimer = setTimeout(() => { const name = str($('a-name').value, 50).trim(); if (!name || !isIn() || !myMember) return; be.commit([{ op: 'merge', path: 'members/' + me.uid, data: { name } }]).then(() => status('Name saved'), () => status('Your name did not save. Try again.', true)); }, 700);
 });
-$('ad-code-save').onclick = () => {
+let codeDraft = false;
+function codeNote(text, bad) { const n = $('ad-code-note'); n.textContent = text; n.classList.toggle('err', !!bad); }
+function saveCode() {
+  if (!isAdmin()) return;
   const code = str($('ad-code').value, 40).trim();
-  if (code.length < 6) { status('Make the family code at least 6 characters.', true); return; }
-  be.commit([{ op: 'set', path: 'config/secret', data: { code } }]).then(() => status('Family code saved'), () => status('The code did not save. Try again.', true));
-};
+  if (secret && code === secret.code) { codeDraft = false; codeNote(''); return; }
+  if (code.length < 6) { codeNote('Make the family code at least 6 characters. It was not changed.', true); status('Make the family code at least 6 characters.', true); return; }
+  codeNote('Saving…');
+  be.commit([{ op: 'set', path: 'config/secret', data: { code } }]).then(() => {
+    codeDraft = false; secret = { code }; codeNote('Saved. New relatives use “' + code + '” from now on.'); status('Family code saved');
+  }, () => { codeNote('The code did not save. Check your connection and try again.', true); status('The code did not save. Try again.', true); });
+}
+$('ad-code').addEventListener('input', () => { codeDraft = true; codeNote(''); });
+$('ad-code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveCode(); } });
+$('ad-code-save').onclick = saveCode;
 $('ad-lock').addEventListener('change', () => { if (isAdmin()) change(() => { tree.locked = $('ad-lock').checked; }); });
 $('ad-public').addEventListener('change', () => { if (!isAdmin()) return; siteSave({ publicView: $('ad-public').checked }).then(() => status('Saved'), () => status('That did not save. Try again.', true)); });
 $('ad-approve').addEventListener('change', () => { if (!isAdmin()) return; siteSave({ approve: $('ad-approve').checked }).then(() => status('Saved'), () => status('That did not save. Try again.', true)); });
@@ -1572,7 +1587,7 @@ LNG.onChange(() => { if (!be) return; if (selected) fillPanel(); if (!$('status'
   be.onUser(u => {
     const changed = (u && u.uid) !== (me && me.uid);
     me = u;
-    if (changed) { dropSubs(['self', 'meta', 'people', 'members', 'secret']); myMember = undefined; members = {}; secret = null; rMeta = rPeople = undefined; if (!u) wantGate = false; }
+    if (changed) { dropSubs(['self', 'meta', 'people', 'members', 'secret']); myMember = undefined; members = {}; secret = null; codeDraft = false; rMeta = rPeople = undefined; if (!u) wantGate = false; }
     refresh();
   });
   be.watchDoc('config/site', d => { site = d; refresh(); }, () => { site = null; refresh(); });

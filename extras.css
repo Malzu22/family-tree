@@ -80,3 +80,5 @@ html[lang=ar] .show p{font-family:"Amiri",var(--serif)}
 .member .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:none;max-width:60%}
 .member .acts .btn{min-height:38px;padding:4px 10px}
 .btn .badge{margin-inline-start:8px}
+#ad-code-note:empty{display:none}
+#ad-code-note.err{color:var(--danger)}

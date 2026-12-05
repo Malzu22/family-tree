@@ -147,7 +147,7 @@ dialog img{max-height:56vh;margin:0 auto 16px;display:block}
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
-<link rel="stylesheet" href="extras.css?v=3">
+<link rel="stylesheet" href="extras.css?v=4">
 </head>
 <body>
 
@@ -316,6 +316,7 @@ dialog img{max-height:56vh;margin:0 auto 16px;display:block}
       <div class="field"><label for="ad-code">Family code</label><input type="text" id="ad-code" maxlength="40" autocomplete="off">
         <p class="tip">Give relatives this code and the link to this site. Anyone with both can join and add to the tree. Change it to stop new people joining with the old one.</p></div>
       <button class="btn" id="ad-code-save" type="button">Save the code</button>
+      <p class="tip" id="ad-code-note" role="status"></p>
       <label class="check"><input type="checkbox" id="ad-approve"> New relatives wait for me to let them in</label>
       <h3 id="ad-pending-h" hidden>Waiting to join</h3>
       <div id="ad-pending"></div>
@@ -401,14 +402,14 @@ dialog img{max-height:56vh;margin:0 auto 16px;display:block}
   <div class="dlg-actions"><button class="btn" id="map-close" type="button">Close</button></div>
 </dialog>
 
-<script src="config.js?v=3"></script>
+<script src="config.js?v=4"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="i18n.js?v=3"></script>
-<script src="kin.js?v=3"></script>
-<script src="app.js?v=3"></script>
-<script src="extras.js?v=3"></script>
-<script src="extras2.js?v=3"></script>
+<script src="i18n.js?v=4"></script>
+<script src="kin.js?v=4"></script>
+<script src="app.js?v=4"></script>
+<script src="extras.js?v=4"></script>
+<script src="extras2.js?v=4"></script>
 </body>
 </html>

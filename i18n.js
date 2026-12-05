@@ -86,6 +86,8 @@ const D = {
   'Only the admin changes it.': 'المشرف وحده يعدّله.', 'You can suggest a change.': 'يمكنك اقتراح تعديل.',
   'Thank you. The admin will let you in soon. The family tree opens here as soon as they do.': 'شكرًا لك. سيسمح لك المشرف بالدخول قريبًا، وستُفتح شجرة العائلة هنا فور ذلك.',
   'The admin has removed you from this family tree.': 'أزالك المشرف من شجرة العائلة هذه.', 'The admin then lets you in.': 'ثم يسمح لك المشرف بالدخول.',
+  'Make the family code at least 6 characters. It was not changed.': 'اجعل رمز العائلة 6 أحرف على الأقل. لم يتغيّر الرمز.',
+  'The code did not save. Check your connection and try again.': 'لم يُحفظ الرمز. تحقّق من الاتصال وحاول مرة أخرى.',
   /* sign-in */
   'Family Tree': 'شجرة العائلة', 'Opening the family tree…': 'جارٍ فتح شجرة العائلة…', 'Continue with Google': 'المتابعة بحساب Google', 'or use email': 'أو استخدم البريد الإلكتروني',
   'Your name': 'اسمك', 'Email': 'البريد الإلكتروني', 'Password': 'كلمة المرور', 'Create a new account': 'إنشاء حساب جديد', 'I forgot my password': 'نسيت كلمة المرور',
@@ -135,6 +137,7 @@ const P = [
   [/^A link to reset your password is on its way to (.+)\.$/, m => 'أُرسل رابط إعادة تعيين كلمة المرور إلى ' + m[1] + '.'],
   [/^(\d+) of the photos could not be added\.$/, m => 'تعذّرت إضافة ' + m[1] + ' من الصور.'],
   [/^(.*?)(?:, )?profile: (.+)$/, m => (m[1] ? m[1] + '، ' : '') + 'الملف: ' + m[2]],
+  [/^Saved\. New relatives use “(.+)” from now on\.$/, m => 'تم الحفظ. يستخدم الأقارب الجدد «' + m[1] + '» من الآن.'],
   [/^(.*?)(?:, )?invited as (.+)$/, m => (m[1] ? m[1] + '، ' : '') + 'مدعو باسم ' + m[2]],
   [/^(.*?)(?:, )?no profile picked$/, m => (m[1] ? m[1] + '، ' : '') + 'لم يختر ملفًا'],
   [/^Print picture ready, (\d+) by (\d+) pixels$/, m => 'صورة الطباعة جاهزة، ' + m[1] + ' × ' + m[2]]
