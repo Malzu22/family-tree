@@ -81,6 +81,7 @@ function drawView(id) {
   if (q.m && q.d && !p.pet) acts.append(big(P('Birthday card', 'بطاقة عيد ميلاد'), () => X.card('birthday', id)));
   const ck = FT.coupleKey(id); if (ck && T.people[ck] && FT.dp(T.people[ck].wed).m) acts.append(big(P('Anniversary card', 'بطاقة ذكرى الزواج'), () => X.card('wedding', ck)));
   if (FT.isAdmin() && !p.owner && !p.pet && FT.secret && FT.secret.code) acts.append(big(P('Invite link', 'رابط دعوة'), () => X.openInvite(id)));
+  if (FT.canShape() && !p.featured && !p.pet) acts.append(big(P('Make this the main person', 'اجعله الشخص الرئيسي'), () => FT.change(() => { Object.keys(FT.tree.people).forEach(k => { FT.tree.people[k].featured = false; }); FT.tree.people[id].featured = true; })));
   if (p.owner && !(mine === id)) acts.append(el('p', { class: 'tip', keep: true, text: P('This profile belongs to ', 'هذا الملف يخصّ ') + FT.nameOf(p.owner) + '.' }));
 
   view.append(head, facts, note || '', acts);
