@@ -916,17 +916,28 @@ function layoutOne(skip) {
     return { id, members: ms, unitW: x, unitH: Math.max(...ms.map(m => m.dy + m.h)), kids: [] };
   };
   const span = list => list.reduce((s, k) => s + k.subW, 0) + SG * Math.max(0, list.length - 1);
+  /* brothers and sisters stand oldest to youngest, left to right, once their birth years are known;
+     anyone without a year keeps the place they were put in */
+  const byAge = list => {
+    const dated = list.map((id, i) => ({ id, i, d: P[id] && dp(P[id].born).y ? P[id].born : '' })).filter(x => x.d);
+    if (dated.length < 2) return list;
+    const sorted = dated.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.i - b.i), out = list.slice();
+    dated.forEach((x, k) => { out[x.i] = sorted[k].id; });
+    return out;
+  };
   const block = (id, depth) => {
     const c = unit(id); c.depth = depth; rowH[depth] = Math.max(rowH[depth] || 0, c.unitH);
     /* children of the second marriage stand on that side */
-    const two = !!c.members[2], kidsIn = two ? P[id].kids.filter(k => P[k] && P[k].half).concat(P[id].kids.filter(k => !(P[k] && P[k].half))) : P[id].kids;
+    const two = !!c.members[2], kidsIn = two ? byAge(P[id].kids.filter(k => P[k] && P[k].half)).concat(byAge(P[id].kids.filter(k => !(P[k] && P[k].half)))) : byAge(P[id].kids);
     kidsIn.forEach(k => { if (ok(k)) c.kids.push(block(k, depth + 1)); });
     c.kidsW = span(c.kids); c.subW = Math.max(c.unitW, c.kidsW);
     const left = [], right = [], q = c.members[1], uo = (c.subW - c.unitW) / 2;
     /* half brothers and sisters go furthest out, under the parent's other marriage */
-    const halfFirst = l => l.filter(s => P[s] && P[s].half).concat(l.filter(s => !(P[s] && P[s].half)));
-    halfFirst(P[id].sibs).forEach(s => { if (ok(s)) left.push(block(s, depth)); });
-    if (q) halfFirst(P[q.id].sibs).reverse().forEach(s => { if (ok(s)) right.push(block(s, depth)); });
+    /* on the left the person stands at the right-hand end of their brothers and sisters, on the right at the left-hand end,
+       so a couple always stays together in the middle */
+    const isHalf = s => P[s] && P[s].half, ls = byAge(P[id].sibs), rs = q ? byAge(P[q.id].sibs) : [];
+    ls.filter(isHalf).concat(ls.filter(s => !isHalf(s))).forEach(s => { if (ok(s)) left.push(block(s, depth)); });
+    rs.filter(s => !isHalf(s)).concat(rs.filter(isHalf)).forEach(s => { if (ok(s)) right.push(block(s, depth)); });
     /* a relative with nobody below them ("flat") sits right beside the couple; one with children stays clear of the rows below */
     let top = uo, low = 0;
     for (let i = left.length - 1; i >= 0; i--) { const s = left[i]; s.off = (s.flat ? top : Math.min(top, low)) - SG - s.subW; top = s.off; if (!s.flat) low = s.off; }
