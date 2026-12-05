@@ -615,11 +615,12 @@ function measure(id) {
   const mk = (t, size, slant, col) => { const italic = slant && !/[\u0600-\u06ff]/.test(t), f = fit(mctx, t, maxW, 500, FS, size, 12, italic); return { lines: f.lines, size: f.size, italic, col, lh: Math.round(f.size * (italic || !/[\u0600-\u06ff]/.test(t) ? 1.2 : 1.45)) }; };
   const pre = [], post = [];
   if (second) pre.push(mk(second, feat ? 23 : 20, false, 'name'));
-  if (p.nick.trim()) pre.push(mk('“' + p.nick.trim() + '”', feat ? 18 : 16, true, 'ghost'));
+  const nk = p.nick.trim();
+  if (nk) pre.push(mk(/[\u0600-\u06ff]/.test(nk) ? '«' + nk + '»' : '“' + nk + '”', feat ? 18 : 16, true, 'ghost'));
   if (name && role) post.push(mk(role, feat ? 19 : 17, true, 'role'));
   if (tree.details) {
-    const b = showDate(p.born), pl = p.place.trim();
-    if (b || pl) post.push(mk(LNG.born(b, pl), 15, false, 'ghost'));
+    const b = showDate(p.born), pl = p.place.trim(), bq = dp(p.born), sign = p.pet ? null : LNG.zodiac(bq.m, bq.d);
+    if (b || pl) post.push(mk(LNG.born(b, pl, sign), 15, false, 'ghost'));
     if (p.city.trim()) post.push(mk(LNG.lives(p.city.trim()), 15, false, 'ghost'));
   }
   if (feat) {
@@ -711,7 +712,7 @@ function layout() {
       ax = (a.cx + b.cx) / 2; joints.push([ax, jy, 6]);
       if (kids.length) segs.push([ax, jy, ax, by]);
       const w = P[b.id].wed, q = dp(w);
-      if (w) notes.push({ x: ax, y: jy - 16, max: Math.abs(b.cx - a.cx) - 20, text: LNG.t('Married') + ' ' + showDate(w), short: q.y ? LNG.t('Married') + ' ' + q.y : '' });
+      if (w) notes.push({ x: ax, y: jy - 16, max: Math.abs(b.cx - a.cx) - 20, text: LNG.t('Married') + ' ' + showDate(w), short: q.y ? LNG.t('Married') + ' ' + LNG.num(q.y) : '' });
     } else if (kids.length) segs.push([ax, a.y + a.h + 8, ax, by]);
     if (!kids.length) return;
     const xs = kids.map(m => m.cx), lo = Math.min(ax, ...xs), hi = Math.max(ax, ...xs);
@@ -976,7 +977,7 @@ function fillBdays() {
     let next = new Date(today.getFullYear(), q.m - 1, q.d); if (next < today) next = new Date(today.getFullYear() + 1, q.m - 1, q.d);
     return { id, p, q, days: Math.round((next - today) / 864e5), age: q.y ? next.getFullYear() - q.y : 0 };
   }).filter(Boolean).sort((a, b) => a.days - b.days);
-  rows.forEach(r => { const li = rowButton(label(r.p) + (r.age > 0 ? ', turning ' + r.age : ''), LNG.day(r.q, MON) + (r.days ? ', in ' + r.days + (r.days === 1 ? ' day' : ' days') : ', today'), () => openPanel(r.id)); li.dataset.id = r.id; box.appendChild(li); });
+  rows.forEach(r => { const li = rowButton(label(r.p) + (r.age > 0 ? ', turning ' + r.age : ''), LNG.day(r.q, MON) + (LNG.zodiac(r.q.m, r.q.d) ? ' ' + LNG.zodiac(r.q.m, r.q.d).sym : '') + (r.days ? ', in ' + r.days + (r.days === 1 ? ' day' : ' days') : ', today'), () => openPanel(r.id)); li.dataset.id = r.id; box.appendChild(li); });
   $('bday-tip').textContent = rows.length ? 'Soonest first.' : 'No birthdays yet. Open a person and fill in the month and day they were born.';
 }
 function fillTime() {
@@ -1045,7 +1046,7 @@ function drawMap() {
     const x = X(s.at.lon), y = Y(s.at.lat);
     c.save(); c.shadowColor = 'rgba(245,196,96,.9)'; c.shadowBlur = 14; c.fillStyle = '#e9c877'; c.beginPath(); c.arc(x, y, 11, 0, 6.2832); c.fill(); c.restore();
     c.fillStyle = '#1b1304'; c.font = '500 12px ' + getComputedStyle(document.body).fontFamily; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), x, y + .5);
-    const li = document.createElement('li'); li.textContent = s.label + ': ' + s.who.join(', '); list.appendChild(li);
+    const li = document.createElement('li'); li.textContent = LNG.place(s.label) + ': ' + s.who.join(LNG.ar ? '، ' : ', '); list.appendChild(li);
   });
   $('map-lost').textContent = lost.length ? 'Not found on the map: ' + lost.map(s => s.label).join('; ') + '. Try the nearest large city, or add the country after a comma.' : '';
 }

@@ -27,7 +27,7 @@ function el(tag, a) {
 const opt = (value, text) => el('option', { value, text });
 const btn = (text, fn, cls) => el('button', { class: 'btn' + (cls ? ' ' + cls : ''), type: 'button', onclick: fn, text });
 const field = (label, input) => el('div', { class: 'field' }, el('label', { for: input.id, text: label }), input);
-const when = at => { try { return new Date(at).toLocaleDateString(LNG.ar ? 'ar-IQ-u-nu-latn' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return ''; } };
+const when = at => { try { return new Date(at).toLocaleDateString(LNG.ar ? 'ar-IQ-u-nu-arab' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return ''; } };
 const who = uid => (FT.members[uid] && FT.members[uid].name) || P('A relative', 'أحد الأقارب');
 const clip = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
 const has = id => typeof id === 'string' && !!FT.tree && Object.prototype.hasOwnProperty.call(FT.tree.people, id);
@@ -401,7 +401,7 @@ function openLog() {
     list.forEach(e => {
       const n = clip(e.n, 60) || P('someone', 'شخص'), f = (Array.isArray(e.f) ? e.f : []).map(k => LOGF[k] ? P(LOGF[k][0], LOGF[k][1]) : '').filter(Boolean).join(P(', ', '، '));
       const what = e.k === 'add' ? P('added ' + n, 'أضاف ' + n) : e.k === 'remove' ? P('removed ' + n, 'حذف ' + n) : e.k === 'tree' ? P('changed the tree', 'عدّل الشجرة') + (f ? ': ' + f : '') : P('changed ' + n, 'عدّل ' + n) + (f ? ': ' + f : '');
-      let t = ''; try { t = new Date(e.at).toLocaleString(LNG.ar ? 'ar-IQ-u-nu-latn' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (x) {}
+      let t = ''; try { t = new Date(e.at).toLocaleString(LNG.ar ? 'ar-IQ-u-nu-arab' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (x) {}
       wrap.append(el('p', { keep: true, dir: 'auto' }, el('b', { text: who(e.uid) }), ' ' + what, el('small', { text: t })));
     });
     box.append(wrap);
@@ -464,6 +464,13 @@ function personExtras(id) {
     ok && stopsDraft.length < 10 ? btn(P('Add a place lived', 'إضافة مكان إقامة'), () => { if (stopsDraft.length < 10) { stopsDraft.push({ p: '', y: 0 }); draw(true); } }) : null,
     el('p', { class: 'tip', text: P('These draw this person’s journey on the map.', 'ترسم هذه الأماكن رحلة هذا الشخص على الخريطة.') })));
 }
+function showSign() {
+  let out = $('x-sign');
+  if (!out) { out = el('p', { id: 'x-sign', class: 'tip', keep: true }); $('d-b').closest('.field').append(out); ['b-month', 'b-day'].forEach(k => $(k).addEventListener('input', showSign)); }
+  const p = FT.tree && FT.isPerson(FT.selected) ? FT.tree.people[FT.selected] : null, m = +$('b-month').value || 0, d = Math.floor(+$('b-day').value) || 0;
+  const z = p && !p.pet && d >= 1 && d <= 31 ? LNG.zodiac(m, d) : null;
+  out.textContent = z ? P('Zodiac sign: ', 'البرج: ') + LNG.signText(z) : ''; out.hidden = !z;
+}
 function titleExtras() {
   let inp = $('x-title-ar');
   if (!inp) { inp = el('input', { type: 'text', id: 'x-title-ar', maxLength: 48, dir: 'rtl', lang: 'ar', autocomplete: 'off', oninput: () => FT.typed(() => { FT.tree.titleAr = inp.value; }) }); $('g-title').append(field(P('Title in Arabic', 'العنوان بالعربية'), inp)); }
@@ -473,7 +480,7 @@ function titleExtras() {
 }
 
 window.FTX = { el, btn, field, opt, P, show, say, repaint, people, who, when, dlg, onClose: null, openRelated, openStories, listAll };
-FT.on('panel', id => { if (id === '#more') menu(); else if (id === '#title') titleExtras(); personExtras(id); });
+FT.on('panel', id => { if (id === '#more') menu(); else if (id === '#title') titleExtras(); personExtras(id); showSign(); });
 FT.on('ui', () => { followInvite(); decorate(); tidySuggestions(); if ($('g-more') && !$('g-more').hidden) menu(); repaint(); });
 FT.on('lang', () => { stopsFor = null; if (FT.selected) FT.fillPanel(); repaint(); });
 })();

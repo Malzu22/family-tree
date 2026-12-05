@@ -44,15 +44,16 @@ function drawCard(kind, id) {
     frame(aId, 118, 340, 396, 454); frame(id, 566, 340, 396, 454);
     en = enName(a) + ' & ' + enName(b); ar = arName(a) + ' و' + arName(b); name = en;
     sub = (n > 0 ? n + (n === 1 ? ' year' : ' years') + ' · ' : '') + EN_FULL[q.m - 1] + (q.d ? ' ' + q.d : '') + (q.y ? ', ' + q.y : '');
-    subAr = (n > 0 ? n + ' ' + (n > 10 ? 'عامًا' : n > 2 ? 'أعوام' : n === 2 ? 'عامان' : 'عام') + ' · ' : '') + (q.d ? q.d + ' ' : '') + LNG.arMonths[q.m - 1] + (q.y ? ' ' + q.y : '');
+    subAr = (n > 0 ? LNG.arNum(n) + ' ' + (n > 10 ? 'عامًا' : n > 2 ? 'أعوام' : n === 2 ? 'عامان' : 'عام') + ' · ' : '') + (q.d ? LNG.arNum(q.d) + ' ' : '') + LNG.arMonths[q.m - 1] + (q.y ? ' ' + LNG.arNum(q.y) : '');
     line(c, en, 900, 600, 62, FT.FS, 940, T.name); line(c, ar, 978, 700, 54, 'Amiri,' + FT.FS, 940, T.name);
   } else {
     const p = P0[id], q = FT.dp(p.born), n = q.y ? next(q).getFullYear() - q.y : 0;
     line(c, 'HAPPY BIRTHDAY', 176, 700, 70, FT.FD, 900, gold); line(c, 'عيد ميلاد سعيد', 262, 700, 60, 'Amiri,' + FT.FS, 900, gold);
     frame(id, 300, 330, 480, 552);
     en = enName(p); ar = p.ar.trim(); name = en;
-    sub = (n > 0 && n < 125 ? 'Turning ' + n + ' · ' : '') + EN_FULL[q.m - 1] + ' ' + q.d;
-    subAr = (n > 0 && n < 125 ? 'يبلغ ' + n + ' · ' : '') + q.d + ' ' + LNG.arMonths[q.m - 1];
+    const z = LNG.zodiac(q.m, q.d);
+    sub = (n > 0 && n < 125 ? 'Turning ' + n + ' · ' : '') + EN_FULL[q.m - 1] + ' ' + q.d + (z ? ' · ' + z.en : '');
+    subAr = (n > 0 && n < 125 ? 'يبلغ ' + LNG.arNum(n) + ' · ' : '') + LNG.arNum(q.d) + ' ' + LNG.arMonths[q.m - 1] + (z ? ' · برج ' + z.ar : '');
     line(c, en, 990, 600, 68, FT.FS, 940, T.name); if (ar && ar !== en) line(c, ar, 1068, 700, 56, 'Amiri,' + FT.FS, 940, T.name);
   }
   const y0 = kind === 'wedding' ? 1070 : 1150;
@@ -196,7 +197,7 @@ function openJourneys(first) {
     if (jr.who === '*') box.append(el('p', { class: 'muted', text: jr.routes.length ? P(jr.routes.length + (jr.routes.length === 1 ? ' journey' : ' journeys') + ' drawn. Pick one person to see each stop.', 'عدد الرحلات المرسومة: ' + jr.routes.length + '. اختر شخصًا واحدًا لرؤية كل محطة.') : P('Nobody has a journey yet. Open a person and fill in the birthplace, where they live, and the places in between.', 'لا توجد رحلات بعد. افتح شخصًا واملأ مكان الميلاد ومكان السكن والأماكن بينهما.') }));
     else {
       const m = made[0];
-      if (m.pts.length >= 2) { const ol = el('ol'); m.pts.forEach(q => ol.append(el('li', { keep: true, dir: 'auto', text: q.t + (q.y ? ' · ' + q.y : '') }))); box.append(ol); }
+      if (m.pts.length >= 2) { const ol = el('ol'); m.pts.forEach(q => ol.append(el('li', { keep: true, dir: 'auto', text: LNG.place(q.t) + (q.y ? ' · ' + LNG.num(q.y) : '') }))); box.append(ol); }
       else box.append(el('p', { class: 'muted', text: P('There is no journey to draw for this person yet. Open their profile and fill in the birthplace, where they live, and the places lived in between.', 'لا توجد رحلة لهذا الشخص بعد. افتح ملفه واملأ مكان الميلاد ومكان السكن وأماكن الإقامة بينهما.') }));
       if (m.lost.length) box.append(el('p', { class: 'muted', keep: true, dir: 'auto', text: P('Not found on the map: ', 'غير موجود على الخريطة: ') + m.lost.join('; ') + P('. Try the nearest large city, then the country.', '. جرّب أقرب مدينة كبيرة ثم البلد.') }));
       if (FT.canEdit(m.id)) box.append(el('div', { class: 'row' }, btn(P('Edit the places lived', 'تعديل أماكن الإقامة'), () => { X.dlg.close(); FT.openPanel(m.id); setTimeout(() => { const s = $('x-stops'); if (s) s.scrollIntoView({ block: 'center' }); }, 80); })));
@@ -215,7 +216,7 @@ function slideshow() {
   const caption = id => {
     const p = P0[id], main = FT.label(p), other = LNG.ar ? (p.ar.trim() ? p.name.trim() : '') : p.ar.trim(), r = star && star !== id ? KIN.relate(g, star, id) : null;
     const role = LNG.ar ? ((r && r.arLabel) || LNG.t(p.role.trim())) : p.role.trim(), b = FT.showDate(p.born), pl = p.place.trim();
-    return { title: main, sub: [other, p.nick.trim() ? '“' + p.nick.trim() + '”' : '', role].filter(Boolean).join(' · '), more: (b || pl) && FT.tree.details ? LNG.born(b, pl) : '' };
+    return { title: main, sub: [other, p.nick.trim() ? '“' + p.nick.trim() + '”' : '', role].filter(Boolean).join(' · '), more: (b || pl) && FT.tree.details ? LNG.born(b, pl, p.pet ? null : LNG.zodiac(FT.dp(p.born).m, FT.dp(p.born).d)) : '' };
   };
   order.forEach(id => { const ph = FT.photos[id]; slides.push(Object.assign({ id, src: ph && ph.data ? ph.data : '', letter: FT.label(P0[id]).trim().charAt(0).toUpperCase() }, caption(id))); });
   const root = el('div', { class: 'show', role: 'dialog', 'aria-label': P('Slideshow', 'عرض الصور') }), stage = el('div'), ctl = el('div', { class: 'show-bar' });

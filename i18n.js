@@ -7,6 +7,49 @@ const KEY = 'family-tree-lang';
 const AR_MON = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
 const EN_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/* Eastern Arabic digits, as used in Iraq */
+const AR_DIG = '٠١٢٣٤٥٦٧٨٩';
+const arNum = v => String(v).replace(/[0-9]/g, d => AR_DIG[d]);
+
+/* place names: each part between commas is looked up; anything unknown stays as it was typed */
+const pnorm = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’'`.]/g, '').replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim();
+let lands = null;
+function land(n) {
+  if (!lands) {
+    lands = {};
+    try {
+      const en = new Intl.DisplayNames(['en'], { type: 'region' }), ar = new Intl.DisplayNames(['ar'], { type: 'region' }), A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      for (let i = 0; i < 26; i++) for (let j = 0; j < 26; j++) {
+        const cc = A[i] + A[j]; let e = '', a = '';
+        try { e = en.of(cc); a = ar.of(cc); } catch (x) { continue; }
+        if (e && e !== cc && a && a !== cc) lands[pnorm(e)] = a;
+      }
+    } catch (x) {}
+  }
+  return lands[n] || '';
+}
+function placePart(raw, i) {
+  const P0 = window.FTPlacesAr || { names: {}, states: {} }, t = raw.trim();
+  if (!t || /[\u0600-\u06ff]/.test(t)) return t;
+  if (i > 0 && /^[A-Z]{2}$/.test(t) && P0.states[t]) return P0.names[P0.states[t]] || t;
+  const n = pnorm(t), bare = n.replace(/^(al|el|ad|as|an|ar|ash|at|az) /, '');
+  return P0.names[n] || P0.names[bare] || land(n) || land(bare) || (n.startsWith('the ') && land(n.slice(4))) || t;
+}
+const placeAr = t => String(t || '').split(',').map((x, i) => placePart(x, i)).filter(Boolean).join('، ');
+
+/* zodiac signs from the month and day of birth */
+const ZODIAC = [
+  ['capricorn', 'Capricorn', 'الجدي', '♑', 1, 19], ['aquarius', 'Aquarius', 'الدلو', '♒', 2, 18], ['pisces', 'Pisces', 'الحوت', '♓', 3, 20],
+  ['aries', 'Aries', 'الحمل', '♈', 4, 19], ['taurus', 'Taurus', 'الثور', '♉', 5, 20], ['gemini', 'Gemini', 'الجوزاء', '♊', 6, 20],
+  ['cancer', 'Cancer', 'السرطان', '♋', 7, 22], ['leo', 'Leo', 'الأسد', '♌', 8, 22], ['virgo', 'Virgo', 'العذراء', '♍', 9, 22],
+  ['libra', 'Libra', 'الميزان', '♎', 10, 22], ['scorpio', 'Scorpio', 'العقرب', '♏', 11, 21], ['sagittarius', 'Sagittarius', 'القوس', '♐', 12, 21]
+];
+function zodiac(m, d) {
+  if (!m || !d) return null;
+  let z = ZODIAC.find(x => x[4] === m && d <= x[5]) || ZODIAC.find(x => x[4] === m % 12 + 1);
+  return { key: z[0], en: z[1], ar: z[2], sym: z[3] + '\uFE0E' };
+}
+
 const D = {
   /* toolbar and status */
   'Undo': 'تراجع', 'Fit': 'ملء الشاشة', 'Add uncle or aunt': 'إضافة عمّ أو خال', 'More': 'المزيد', 'Save picture': 'حفظ الصورة', 'Sign in': 'تسجيل الدخول',
@@ -114,7 +157,7 @@ const D = {
   'Father': 'الأب', 'Mother': 'الأم', 'Brother': 'الأخ', 'Sister': 'الأخت', 'Son': 'الابن', 'Daughter': 'الابنة', 'Wife': 'الزوجة', 'Husband': 'الزوج', 'Spouse': 'الزوج / الزوجة',
   'Grandfather': 'الجدّ', 'Grandmother': 'الجدّة', 'Uncle': 'العمّ / الخال', 'Aunt': 'العمّة / الخالة', 'Uncle or aunt': 'عمّ أو خال', 'Cousin': 'ابن العمّ / الخال',
   'Nephew': 'ابن الأخ / الأخت', 'Niece': 'ابنة الأخ / الأخت', 'Niece or nephew': 'ابن الأخ / الأخت', 'Brother or sister': 'أخ أو أخت', 'Child': 'ابن / ابنة',
-  'Brother-in-law': 'الصهر', 'Sister-in-law': 'زوجة الأخ', 'Family cat': 'قطّة العائلة'
+  'Brother-in-law': 'الصهر', 'Sister-in-law': 'زوجة الأخ', 'Family cat': 'قطّة العائلة', 'Zodiac sign': 'البرج'
 };
 
 /* text that is put together from parts */
@@ -123,15 +166,15 @@ const P = [
   [/^This is the profile of (.+)\.$/, m => 'هذا ملف ' + m[1] + '.'],
   [/^Your profile on the tree: (.+)\.$/, m => 'ملفك في الشجرة: ' + m[1] + '.'],
   [/^On the side of (.+)$/, m => 'من جهة ' + m[1]],
-  [/^(.+), turning (\d+)$/, m => m[1] + '، يبلغ ' + m[2]],
-  [/^(.+), in (\d+) days?$/, m => m[1] + '، بعد ' + m[2] + (m[2] === '1' ? ' يوم' : ' يومًا')],
+  [/^(.+), turning (\d+)$/, m => m[1] + '، يبلغ ' + arNum(m[2])],
+  [/^(.+), in (\d+) days?$/, m => m[1] + '، بعد ' + arNum(m[2]) + (m[2] === '1' ? ' يوم' : ' يومًا')],
   [/^(.+), today$/, m => m[1] + '، اليوم'],
-  [/^(.+) was born in (.+)$/, m => 'ولادة ' + m[1] + ' في ' + m[2]],
+  [/^(.+) was born in (.+)$/, m => 'ولادة ' + m[1] + ' في ' + placeAr(m[2])],
   [/^(.+) was born$/, m => 'ولادة ' + m[1]],
   [/^(.+) and (.+) were married$/, m => 'زواج ' + m[1] + ' و' + m[2]],
-  [/^(\d+) places? on the map\. To add more, open a person and fill in “Lives in”\.$/, m => m[1] + ' على الخريطة. للإضافة افتح شخصًا واملأ «يقيم في».'],
+  [/^(\d+) places? on the map\. To add more, open a person and fill in “Lives in”\.$/, m => arNum(m[1]) + ' على الخريطة. للإضافة افتح شخصًا واملأ «يقيم في».'],
   [/^Not found on the map: (.+)\. Try the nearest large city, or add the country after a comma\.$/, m => 'غير موجود على الخريطة: ' + m[1] + '. جرّب أقرب مدينة كبيرة، أو أضف البلد بعد فاصلة.'],
-  [/^This backup holds (\d+) people(?:, saved (.+))?\. Replace the tree you see now with it\?$/, m => 'تحتوي هذه النسخة على ' + m[1] + ' شخصًا' + (m[2] ? '، حُفظت في ' + m[2] : '') + '. هل تستبدل الشجرة الحالية بها؟'],
+  [/^This backup holds (\d+) people(?:, saved (.+))?\. Replace the tree you see now with it\?$/, m => 'تحتوي هذه النسخة على ' + arNum(m[1]) + ' شخصًا' + (m[2] ? '، حُفظت في ' + m[2] : '') + '. هل تستبدل الشجرة الحالية بها؟'],
   [/^Remove (.+) from the tree\?( Everyone attached only through them will be removed too\.)?$/, m => 'حذف ' + m[1] + ' من الشجرة؟' + (m[2] ? ' سيُحذف أيضًا كل من يرتبط بالشجرة عن طريقه فقط.' : '')],
   [/^(.+) is locked or belongs to someone, so this cannot be removed\.$/, m => m[1] + ' مقفل أو يخصّ أحدًا، فلا يمكن الحذف.'],
   [/^A link to reset your password is on its way to (.+)\.$/, m => 'أُرسل رابط إعادة تعيين كلمة المرور إلى ' + m[1] + '.'],
@@ -232,10 +275,18 @@ const api = window.FTLang = {
   add(more) { Object.assign(D, more); },
   months() { return lang === 'ar' ? AR_MON : EN_MON; },
   arMonths: AR_MON,
-  date(q) { return lang === 'ar' ? [q.d || '', q.m ? AR_MON[q.m - 1] : '', q.y || ''].filter(Boolean).join(' ') : ''; },
-  day(q, mon) { return lang === 'ar' ? q.d + ' ' + AR_MON[q.m - 1] : mon[q.m - 1] + ' ' + q.d; },
-  born(b, pl) { return lang === 'ar' ? 'الميلاد' + (b ? ' ' + b : '') + (pl ? '، ' + pl : '') : 'Born' + (b ? ' ' + b : '') + (pl ? ' in ' + pl : ''); },
-  lives(c) { return lang === 'ar' ? 'السكن: ' + c : 'Lives in ' + c; }
+  date(q) { return lang === 'ar' ? [q.d ? arNum(q.d) : '', q.m ? AR_MON[q.m - 1] : '', q.y ? arNum(q.y) : ''].filter(Boolean).join(' ') : ''; },
+  day(q, mon) { return lang === 'ar' ? arNum(q.d) + ' ' + AR_MON[q.m - 1] : mon[q.m - 1] + ' ' + q.d; },
+  born(b, pl, sign) {
+    return lang === 'ar' ? 'الميلاد' + (b ? ' ' + b : '') + (pl ? '، ' + placeAr(pl) : '') + (sign ? ' · برج ' + sign.ar : '')
+      : 'Born' + (b ? ' ' + b : '') + (pl ? ' in ' + pl : '') + (sign ? ' · ' + sign.en : '');
+  },
+  lives(c) { return lang === 'ar' ? 'السكن: ' + placeAr(c) : 'Lives in ' + c; },
+  /* a place, a number or a year in the language on screen */
+  place(t) { return lang === 'ar' ? placeAr(t) : t; },
+  num(v) { return lang === 'ar' ? arNum(v) : String(v); },
+  arNum, placeAr, zodiac,
+  signText(z) { return z ? (lang === 'ar' ? z.sym + ' برج ' + z.ar : z.sym + ' ' + z.en) : ''; }
 };
 dress();
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-lang-switch]'); if (b) api.toggle(); });
