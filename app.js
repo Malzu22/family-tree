@@ -231,10 +231,17 @@ function mergedMeta() {
   const t = sanitize({ rootId: main.rootId, people: Object.keys(links).reduce((o, id) => (o[id] = Object.assign({}, links[id]), o), {}) });
   if (!t) return null;
   const root = main.rootId, rootMate = t.people[root] && t.people[root].partner;
+  const sections = [];
   Object.keys(rMetas).filter(k => k !== 'tree' && rMetas[k] && rMetas[k].links).forEach(k => {
     const T2 = rMetas[k], L2 = T2.links, a = T2.anchor, r2 = T2.rootId;
     if (!a || !t.people[a] || !L2[r2] || !(t.people[a].isPartner || a === root)) return;
     const copy = id => { if (links[id] || !L2[id]) return; const l = L2[id]; links[id] = { partner: l.partner || null, partner2: l.partner2 || null, half: !!l.half, up: null, kids: (l.kids || []).slice(), sibs: [] }; if (l.partner) copy(l.partner); if (l.partner2) copy(l.partner2); (l.kids || []).forEach(copy); };
+    /* a wife's or a son-in-law's family: its own small tree underneath, off to the side, so ours stays in the middle */
+    if (a !== root && a !== rootMate) {
+      if (links[r2]) return;
+      copy(r2); sections.push({ root: r2, title: T2.title || '', titleAr: T2.titleAr || '' });
+      return;
+    }
     const sibs = (L2[r2].kids || []).filter(x => x !== a && !links[x]);
     sibs.forEach(copy);
     links[a] = links[a] || blankL(); links[a].sibs = (links[a].sibs || []).concat(sibs);
@@ -243,7 +250,7 @@ function mergedMeta() {
       links[r2] = { partner: mate, up: null, kids: [], sibs: [] }; if (mate) links[mate] = blankL(); links[a].up = r2;
     }
   });
-  return { v: 1, title: 'The whole family', titleAr: 'العائلة كلها', theme: main.theme, details: main.details, busy: main.busy, moments: main.moments, locked: true, rootId: root, featured: main.featured, links };
+  return { v: 1, title: 'The whole family', titleAr: 'العائلة كلها', theme: main.theme, details: main.details, busy: main.busy, moments: main.moments, locked: true, rootId: root, featured: main.featured, links, sections };
 }
 let mirrored = new Set(), mirrorOn = false;
 function overlayHome(links, a) {
@@ -268,7 +275,7 @@ function compose() {
   if (!rMeta || !rPeople) return null;
   const links = overlayHome(rMeta.links && typeof rMeta.links === 'object' ? rMeta.links : {}, rMeta.anchor), people = {};
   Object.keys(links).forEach(id => { const l = links[id] || {}; people[id] = Object.assign({}, rPeople[id] || {}, { partner: l.partner, up: l.up, kids: l.kids, sibs: l.sibs, partner2: l.partner2 || null, half: !!l.half, featured: rMeta.featured === id }); });
-  return sanitize({ title: rMeta.title, titleAr: rMeta.titleAr, theme: rMeta.theme, details: rMeta.details, busy: rMeta.busy, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, anchor: rMeta.anchor, people });
+  return sanitize({ title: rMeta.title, titleAr: rMeta.titleAr, theme: rMeta.theme, details: rMeta.details, busy: rMeta.busy, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, anchor: rMeta.anchor, sections: rMeta.sections, people });
 }
 function sub(key, want, start) { if (want && !subs[key]) subs[key] = start(); else if (!want && subs[key]) { subs[key](); delete subs[key]; } }
 function dropSubs(keys) { keys.forEach(k => { if (subs[k]) { subs[k](); delete subs[k]; } }); }
@@ -691,10 +698,10 @@ function sanitize(d) {
   const rootId = typeof d.rootId === 'string' && all[d.rootId] ? d.rootId : null;
   if (!rootId) return null;
   const keep = {};
-  let star = false;
+  let star = false, inSection = false;
   const visit = (id, kind) => {
     const p = all[id];
-    if (!p || keep[id]) return false;
+    if (!p || keep[id]) return inSection && !!p && !!keep[id];
     keep[id] = p;
     p.featured = p.featured && !star; if (p.featured) star = true;
     const isP = kind === 'partner' || kind === 'rootPartner' || kind === 'upPartner' || kind === 'partner2', isUp = kind === 'up' || kind === 'upPartner';
@@ -711,10 +718,14 @@ function sanitize(d) {
     return true;
   };
   visit(rootId, 'root');
+  inSection = true;
+  const sections = (Array.isArray(d.sections) ? d.sections : []).filter(x => x && typeof x.root === 'string' && all[x.root] && !keep[x.root])
+    .map(x => ({ root: x.root, title: str(x.title, 48), titleAr: str(x.titleAr, 48) })).filter(x => visit(x.root, 'root'));
+  inSection = false;
   const moments = (Array.isArray(d.moments) ? d.moments : []).map(m => m && typeof m === 'object'
     ? { id: str(m.id, 20).replace(/[^\w-]/g, '') || newId(), date: okDate(m.date), text: str(m.text, 140) } : null)
     .filter(m => m && m.date && m.text.trim()).slice(0, 100);
-  return { v: 1, title: str(d.title, 48) || 'Family Tree', titleAr: str(d.titleAr, 48), theme: THEMES[d.theme] ? d.theme : 'onyx', details: d.details !== false, busy: d.busy === true, locked: !!d.locked, moments, rootId, anchor: typeof d.anchor === 'string' && keep[d.anchor] ? d.anchor : null, people: keep };
+  return { v: 1, title: str(d.title, 48) || 'Family Tree', titleAr: str(d.titleAr, 48), theme: THEMES[d.theme] ? d.theme : 'onyx', details: d.details !== false, busy: d.busy === true, locked: !!d.locked, moments, rootId, anchor: typeof d.anchor === 'string' && keep[d.anchor] ? d.anchor : null, sections, people: keep };
 }
 const starter = () => sanitize({ title: 'Our Family', rootId: 'pa', people: {
   pa: { role: 'Father', partner: 'pb', kids: ['pc'] }, pb: { role: 'Mother' }, pc: { role: 'You', featured: true } } });
@@ -794,6 +805,33 @@ function kinRole(id) {
   return r ? r.arLabel : '';
 }
 function layout() {
+  const secs = tree.sections || [];
+  if (!secs.length) return layoutOne();
+  const saved = tree, main = layoutOne();
+  const parts = secs.map(x => { tree = Object.assign({}, saved, { rootId: x.root, sections: [], title: x.title, titleAr: x.titleAr }); try { return layoutOne(); } finally { tree = saved; } });
+  kinG = null;
+  /* rows of small trees under ours: the first to the right, the next to the left, and so on; ours stays in the middle */
+  const right = parts.filter((_, i) => i % 2 === 0), left = parts.filter((_, i) => i % 2 === 1);
+  const rowW = list => list.reduce((w, q, i) => w + q.W - (i ? PADX : 0), 0);
+  const half = Math.max(main.W / 2, rowW(right) + 40, rowW(left) + 40), W = Math.round(2 * half), mx = (W - main.W) / 2;
+  const top = main.H - PADB + 10, H = Math.round(top + Math.max(...parts.map(q => q.H)));
+  const wire = new Path2D(), out = { W, H, members: [], segs: [], joints: [], notes: [], leaves: [], wire, subtitles: [], focus: { x: W / 2, y: H * .45 } };
+  const put = (q, dx, dy) => {
+    q.members.forEach(m => { m.x += dx; m.cx += dx; m.px += dx; m.y += dy; m.py += dy; out.members.push(m); });
+    q.notes.forEach(n => { n.x += dx; n.y += dy; out.notes.push(n); });
+    q.leaves.forEach(f => { f.x += dx; f.y += dy; out.leaves.push(f); });
+    q.joints.forEach(j => out.joints.push([j[0] + dx, j[1] + dy, j[2]]));
+    wire.addPath(q.wire, new DOMMatrix([1, 0, 0, 1, dx, dy]));
+  };
+  put(main, mx, 0);
+  out.title = Object.assign({}, main.title, { x: (W - main.title.w) / 2 });
+  let x = W / 2 + 20;
+  right.forEach((q, i) => { const dx = x - (i ? PADX : 0); put(q, dx, top); out.subtitles.push(Object.assign({}, q.title, { x: q.title.x + dx, y: q.title.y + top })); x = dx + q.W; });
+  x = W / 2 - 20;
+  left.forEach((q, i) => { const dx = x + (i ? PADX : 0) - q.W; put(q, dx, top); out.subtitles.push(Object.assign({}, q.title, { x: q.title.x + dx, y: q.title.y + top })); x = dx; });
+  return out;
+}
+function layoutOne() {
   kinG = null;
   const P = tree.people, rowH = [], seen = new Set(), cores = [], members = [], groups = [];
   const ok = id => P[id] && !seen.has(id);
@@ -1081,9 +1119,9 @@ function mourning(c, x, y, w, h) {
   c.beginPath(); c.moveTo(R - a1 - 1, y - 2); c.lineTo(R + 2, y + a1 + 1); c.moveTo(R - a2 + 1, y - 2); c.lineTo(R + 2, y + a2 - 1); c.stroke();
   c.restore();
 }
-function ribbon(c) {
-  const t = L.title, x = t.x, y = t.y, w = t.w, h = t.h, rnd = mulberry(4242);
-  font(c, 700, t.size, FD); c.textAlign = 'center'; c.textBaseline = 'middle';
+function ribbon(c, t0, small) {
+  const t = t0 || L.title, x = t.x, y = t.y, w = t.w, h = t.h, rnd = mulberry(4242);
+  font(c, 700, small ? Math.min(t.size, 32) * .82 : t.size, FD); c.textAlign = 'center'; c.textBaseline = 'middle';
   if ('letterSpacing' in c) c.letterSpacing = '3px';
   const tw = c.measureText(t.text).width;
   c.save(); c.fillStyle = leaf(c); c.globalAlpha = .9;
@@ -1111,6 +1149,7 @@ function scene(c) {
   if (ART.enso) { c.save(); c.globalAlpha = .36; c.drawImage(ART.enso, W * .03, H * .07, W * .94, H * .88); c.restore(); }
   painted(c, W, H, rnd);
   ribbon(c);
+  (L.subtitles || []).forEach(t => ribbon(c, t, true));
   goldWire(c, L.wire, 3.4);
   L.leaves.forEach(f => goldLeaf(c, f.x, f.y, f.ang, f.s));
   c.save(); c.fillStyle = leaf(c); L.joints.forEach(j => fleck(c, j[0], j[1], j[2] * 1.1, rnd)); c.restore();
