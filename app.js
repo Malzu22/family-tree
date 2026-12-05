@@ -239,7 +239,7 @@ function mergedMeta() {
     /* a wife's or a son-in-law's family: its own small tree underneath, off to the side, so ours stays in the middle */
     if (a !== root && a !== rootMate) {
       if (links[r2]) return;
-      copy(r2); sections.push({ root: r2, title: T2.title || '', titleAr: T2.titleAr || '' });
+      copy(r2); sections.push({ root: r2, anchor: a, title: T2.title || '', titleAr: T2.titleAr || '' });
       return;
     }
     const sibs = (L2[r2].kids || []).filter(x => x !== a && !links[x]);
@@ -720,7 +720,7 @@ function sanitize(d) {
   visit(rootId, 'root');
   inSection = true;
   const sections = (Array.isArray(d.sections) ? d.sections : []).filter(x => x && typeof x.root === 'string' && all[x.root] && !keep[x.root])
-    .map(x => ({ root: x.root, title: str(x.title, 48), titleAr: str(x.titleAr, 48) })).filter(x => visit(x.root, 'root'));
+    .map(x => ({ root: x.root, anchor: typeof x.anchor === 'string' ? x.anchor : '', title: str(x.title, 48), titleAr: str(x.titleAr, 48) })).filter(x => visit(x.root, 'root'));
   inSection = false;
   const moments = (Array.isArray(d.moments) ? d.moments : []).map(m => m && typeof m === 'object'
     ? { id: str(m.id, 20).replace(/[^\w-]/g, '') || newId(), date: okDate(m.date), text: str(m.text, 140) } : null)
@@ -810,12 +810,35 @@ function layout() {
   const saved = tree, main = layoutOne();
   const parts = secs.map(x => { tree = Object.assign({}, saved, { rootId: x.root, sections: [], title: x.title, titleAr: x.titleAr }); try { return layoutOne(); } finally { tree = saved; } });
   kinG = null;
-  /* rows of small trees under ours: the first to the right, the next to the left, and so on; ours stays in the middle */
-  const right = parts.filter((_, i) => i % 2 === 0), left = parts.filter((_, i) => i % 2 === 1);
-  const rowW = list => list.reduce((w, q, i) => w + q.W - (i ? PADX : 0), 0);
-  const half = Math.max(main.W / 2, rowW(right) + 40, rowW(left) + 40), W = Math.round(2 * half), mx = (W - main.W) / 2;
-  const top = main.H - PADB + 10, H = Math.round(top + Math.max(...parts.map(q => q.H)));
-  const wire = new Path2D(), out = { W, H, members: [], segs: [], joints: [], notes: [], leaves: [], wire, subtitles: [], focus: { x: W / 2, y: H * .45 } };
+  /* Married-in families sit in a band under our tree, each as close as it can get to the person it belongs to,
+     wrapping onto more rows as the family grows. Our tree stays in the middle. A numbered gold medal on that person
+     and on the family's title shows which family is whose, without lines crossing the tree. */
+  const box = q => { const xs = q.members.map(m => m.x).concat([q.title.x]), xe = q.members.map(m => m.x + m.w).concat([q.title.x + q.title.w]); return { l: Math.min(...xs), r: Math.max(...xe) }; };
+  const mb = box(main), mid = (mb.l + mb.r) / 2, GAPX = 56, GAPY = 30;
+  const items = parts.map((q, i) => { const x = secs[i], a1 = main.members.find(m => m.id === x.anchor), b = box(q); return { q, x, a1, b, w: b.r - b.l, want: a1 ? a1.cx : mid, n: 0 }; })
+    .sort((u, v) => u.want - v.want);
+  items.forEach((it, i) => { it.n = i + 1; });
+  /* each family slides up into the free space under our tree, as close to its person as it can get:
+     a skyline of everything already placed tells how low it has to sit at any spot */
+  const sky = main.members.map(m => ({ l: m.x - 10, r: m.x + m.w + 10, b: m.y + m.h + 34 }));
+  sky.push({ l: main.title.x, r: main.title.x + main.title.w, b: main.title.y + main.title.h + 40 });
+  const floor = (l, r) => sky.reduce((y, k) => k.r > l - GAPX / 2 && k.l < r + GAPX / 2 ? Math.max(y, k.b) : y, 0);
+  const band = Math.max(mb.r - mb.l, 1400), minL = mid - band / 2, maxR = mid + band / 2;
+  items.forEach(it => {
+    const top = it.q.title.y - 14, tall = it.q.H - top - PADB + 24;
+    let best = null;
+    for (let k = -8; k <= 8; k++) {
+      const l = Math.min(Math.max(it.want - it.w / 2 + k * it.w / 4, minL), Math.max(minL, maxR - it.w)), y = floor(l, l + it.w) + GAPY;
+      const score = y + Math.abs(l + it.w / 2 - it.want) * .35;
+      if (!best || score < best.score) best = { l, y, score };
+    }
+    it.l = best.l; it.dx = it.l - it.b.l; it.dy = best.y - top;
+    sky.push({ l: it.l, r: it.l + it.w, b: best.y + tall });
+  });
+  const y = Math.max(...sky.map(k => k.b)) + GAPY;
+  let lo = mb.l, hi = mb.r; items.forEach(it => { lo = Math.min(lo, it.l); hi = Math.max(hi, it.l + it.w); });
+  const half = Math.max(mid - lo, hi - mid) + PADX, W = Math.round(2 * half), sx = half - mid, H = Math.round(Math.max(main.H, y - GAPY + PADB));
+  const wire = new Path2D(), out = { W, H, members: [], segs: [], joints: [], notes: [], leaves: [], wire, subtitles: [], marks: [], focus: { x: W / 2, y: H * .45 } };
   const put = (q, dx, dy) => {
     q.members.forEach(m => { m.x += dx; m.cx += dx; m.px += dx; m.y += dy; m.py += dy; out.members.push(m); });
     q.notes.forEach(n => { n.x += dx; n.y += dy; out.notes.push(n); });
@@ -823,12 +846,15 @@ function layout() {
     q.joints.forEach(j => out.joints.push([j[0] + dx, j[1] + dy, j[2]]));
     wire.addPath(q.wire, new DOMMatrix([1, 0, 0, 1, dx, dy]));
   };
-  put(main, mx, 0);
+  put(main, sx, 0);
   out.title = Object.assign({}, main.title, { x: (W - main.title.w) / 2 });
-  let x = W / 2 + 20;
-  right.forEach((q, i) => { const dx = x - (i ? PADX : 0); put(q, dx, top); out.subtitles.push(Object.assign({}, q.title, { x: q.title.x + dx, y: q.title.y + top })); x = dx + q.W; });
-  x = W / 2 - 20;
-  left.forEach((q, i) => { const dx = x + (i ? PADX : 0) - q.W; put(q, dx, top); out.subtitles.push(Object.assign({}, q.title, { x: q.title.x + dx, y: q.title.y + top })); x = dx; });
+  items.forEach(it => {
+    put(it.q, it.dx + sx, it.dy);
+    const who = tree.people[it.x.anchor], first = who ? ((LNG.ar ? who.ar.trim() || who.name.trim() : who.name.trim()).split(/\s+/)[0] || label(who)) : '';
+    out.subtitles.push(Object.assign({}, it.q.title, { x: it.q.title.x + it.dx + sx, y: it.q.title.y + it.dy, n: it.n, sub: first ? (LNG.ar ? 'عائلة ' + first : first + '’s family') : '' }));
+    if (it.a1) out.marks.push({ m: it.a1, n: it.n });
+    const a2 = it.q.members.find(m => m.id === it.x.anchor); if (a2) out.marks.push({ m: a2, n: it.n });
+  });
   return out;
 }
 function layoutOne() {
@@ -1128,6 +1154,8 @@ function ribbon(c, t0, small) {
   brush(c, x + w / 2 - tw / 2 - 40, y + h - 4, x + w / 2 + tw / 2 + 40, y + h - 8, 7, rnd);
   c.globalAlpha = .55; brush(c, x + w / 2 - tw / 2 + 10, y + h + 6, x + w / 2 + tw / 2 - 30, y + h + 4, 2.4, rnd);
   c.globalAlpha = 1; c.fillText(t.text, x + w / 2, y + h / 2 - 4); c.restore();
+  if (small && t.n) medal(c, x + w / 2 - tw / 2 - 38, y + h / 2 - 4, t.n);
+  if (small && t.sub) { c.save(); font(c, 500, 17, FS, !LNG.ar); c.fillStyle = T.role || '#d9b25f'; c.textAlign = 'center'; c.textBaseline = 'top'; c.fillText(t.sub, x + w / 2, y + h + 12); c.restore(); }
   if ('letterSpacing' in c) c.letterSpacing = '0px';
   c.fillStyle = leaf(c); [[x + w / 2 - tw / 2 - 58, 5], [x + w / 2 + tw / 2 + 58, 4], [x + w / 2 + tw / 2 + 74, 2.4]].forEach(f => fleck(c, f[0], y + h - 6, f[1], rnd));
 }
@@ -1151,6 +1179,7 @@ function scene(c) {
   ribbon(c);
   (L.subtitles || []).forEach(t => ribbon(c, t, true));
   goldWire(c, L.wire, 3.4);
+
   L.leaves.forEach(f => goldLeaf(c, f.x, f.y, f.ang, f.s));
   c.save(); c.fillStyle = leaf(c); L.joints.forEach(j => fleck(c, j[0], j[1], j[2] * 1.1, rnd)); c.restore();
   c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 500, 15, FS, !LNG.ar); c.fillStyle = T.role;
@@ -1158,6 +1187,16 @@ function scene(c) {
   /* the main person sits inside the ensō from the painting */
   if (ART.enso) L.members.filter(m => m.feat).forEach(m => { const d = m.ph * 1.4; c.save(); c.drawImage(ART.enso, m.cx - d / 2, m.py + m.ph * .5 - d / 2, d, d); c.restore(); });
   L.members.forEach(m => member(c, m));
+  (L.marks || []).forEach(k => medal(c, k.m.px + 4, k.m.py + k.m.ph - 4, k.n));
+}
+/* a small numbered gold medal: the same number on a person and on their family's own little tree */
+function medal(c, x, y, n) {
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = 8; c.fillStyle = '#120e09'; c.beginPath(); c.arc(x, y, 21, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+  c.fillStyle = leaf(c); c.beginPath(); c.arc(x, y, 18, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = 'rgba(40,26,6,.55)'; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, 14, 0, Math.PI * 2); c.stroke();
+  c.fillStyle = '#1a1206'; font(c, 700, 20, FS); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(LNG.num(n), x, y + 1);
+  c.restore();
 }
 /* a branch drawn as a fine gold wire: a dark edge for depth, gold leaf, and a thin highlight along the top */
 function goldWire(c, path, wd) {
@@ -1165,6 +1204,17 @@ function goldWire(c, path, wd) {
   c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = wd + 2.6; c.stroke(path);
   c.strokeStyle = leaf(c); c.lineWidth = wd; c.stroke(path);
   c.globalAlpha = .5; c.strokeStyle = '#fff1c9'; c.lineWidth = Math.max(.8, wd * .3); c.translate(-.5, -.7); c.stroke(path);
+  c.restore();
+}
+/* the same person shown twice (in our tree and in their own family): a dotted gold line under their names joins them */
+function bridge(c, a, b) {
+  const ya = a.y + a.h + 6, yb = b.y + b.h + 6, gy = Math.max(ya, yb) + 20, dir = b.cx > a.cx ? 1 : -1;
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.setLineDash([1, 9]);
+  const p = new Path2D(); p.moveTo(a.cx, ya); p.quadraticCurveTo(a.cx, gy, a.cx + dir * 22, gy); p.lineTo(b.cx - dir * 22, gy); p.quadraticCurveTo(b.cx, gy, b.cx, yb);
+  c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = 5.5; c.stroke(p);
+  c.strokeStyle = leaf(c); c.lineWidth = 3.4; c.stroke(p);
+  c.setLineDash([]); c.fillStyle = leaf(c);
+  [[a.cx, ya], [b.cx, yb]].forEach(q => { c.beginPath(); c.arc(q[0], q[1], 4.5, 0, Math.PI * 2); c.fill(); });
   c.restore();
 }
 /* a small gold leaf on a curling stem */

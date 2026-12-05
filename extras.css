@@ -262,3 +262,11 @@ dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px);-webkit-ba
 .xd-body{padding:16px 20px 24px;flex:1;min-height:0}
 .xd .card,.panel .card{background:rgba(255,255,255,.025);border:1px solid rgba(217,178,95,.2);border-radius:14px}
 .panel{border-inline-start:1px solid rgba(217,178,95,.35)}
+
+/* ---------- journeys map: a key of whose line is whose ---------- */
+.jr-key{display:flex;flex-wrap:wrap;gap:6px}
+.jr-chip{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid rgba(217,178,95,.35);background:#16120d;color:#f3e6c4;cursor:pointer;font:inherit;font-size:.92rem}
+.jr-chip.on{border-color:#f0d58c;background:#2a2116}
+.jr-dot{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none;box-shadow:0 0 0 2px rgba(0,0,0,.5)}
+.jr-name{display:flex;align-items:center;gap:8px;font:600 1.15rem var(--serif);color:#f3e6c4}
+#jr-cv{width:100%;display:block;border-radius:12px;cursor:pointer}

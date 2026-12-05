@@ -152,11 +152,14 @@ function route(p) {
   push(p.place, FT.dp(p.born).y); (p.stops || []).forEach(s => push(s.p, s.y)); push(p.city, 0);
   return { pts, lost };
 }
-let jr = { who: '', t0: 0, raf: 0, routes: [], base: null, sig: '' };
+let jr = { who: '', t0: 0, raf: 0, routes: [], base: null, sig: '', focus: '', hits: [] };
+/* each person's journey has its own colour, so the lines can be told apart */
+const JR_COLS = ['#f0cf7f', '#7fd1c9', '#ee9d7c', '#b9a3f0', '#a6d97f', '#f08fb0', '#82b6f2', '#ece4c6', '#f2b45c', '#8fe0a8'];
+const cityOf = t => { const f = String(t || '').split(',')[0].trim(); return LNG.place(f) || f; };
 function frame() {
   jr.raf = 0;
   const mc = $('jr-cv'); if (!mc || !FT.geo) return;
-  const cw = mc.clientWidth || 600, ch = Math.round(cw * .58), r = window.devicePixelRatio || 1, routes = jr.routes, all = [].concat.apply([], routes.map(x => x.pts));
+  const cw = mc.clientWidth || 600, ch = Math.round(cw * .8), r = window.devicePixelRatio || 1, routes = jr.routes, all = [].concat.apply([], routes.map(x => x.pts));
   const sig = cw + '|' + r + '|' + all.map(q => q.lat + ',' + q.lon).join(';');
   let lo0 = -168, lo1 = 178, la0 = -56, la1 = 78;
   if (all.length) {
@@ -176,13 +179,23 @@ function frame() {
   if (mc.width !== jr.base.width || mc.height !== jr.base.height) { mc.style.height = ch + 'px'; mc.width = jr.base.width; mc.height = jr.base.height; }
   const c = mc.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(jr.base, 0, 0); c.setTransform(r, 0, 0, r, 0, 0);
   const PER = 1500, t = still() ? 1e9 : Date.now() - jr.t0; let busy = false;
-  routes.forEach(rt => {
+  const labels = []; jr.hits = [];
+  /* the chosen journey is drawn last, on top, the others fade back */
+  routes.slice().sort((a, b) => (a.id === jr.focus) - (b.id === jr.focus)).forEach(rt => {
     const n = rt.pts.length; if (!n) return;
     const done = Math.min(n - 1, t / PER), xy = rt.pts.map(q => [Xp(q.lon), Yp(q.lat)]); if (done < n - 1) busy = true;
-    c.strokeStyle = '#f0cf7f'; c.lineWidth = 2.2; c.lineCap = 'round'; c.shadowColor = 'rgba(245,196,96,.8)'; c.shadowBlur = 8;
+    const col = rt.col || '#f0cf7f', dim = jr.focus && jr.focus !== rt.id;
+    /* points along the whole line, to find it again when someone taps near it */
+    const samples = [];
+    const bend = rt.bend || 1;
+    for (let i = 0; i < n - 1; i++) { const a = xy[i], b = xy[i + 1], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - Math.min(70, Math.hypot(b[0] - a[0], b[1] - a[1]) * .22) * bend; for (let k = 0; k <= 20; k++) { const u = k / 20, v = 1 - u; samples.push([v * v * a[0] + 2 * v * u * mx + u * u * b[0], v * v * a[1] + 2 * v * u * my + u * u * b[1]]); } }
+    if (n === 1) samples.push(xy[0]);
+    jr.hits.push({ id: rt.id, samples });
+    c.globalAlpha = dim ? .22 : 1;
+    c.strokeStyle = col; c.lineWidth = jr.focus === rt.id ? 3.4 : 2.2; c.lineCap = 'round'; c.shadowColor = col; c.shadowBlur = dim ? 0 : 8;
     let hx = xy[0][0], hy = xy[0][1];
     for (let i = 0; i < n - 1 && i < done; i++) {
-      const a = xy[i], b = xy[i + 1], f = Math.min(1, done - i), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - Math.min(70, Math.hypot(b[0] - a[0], b[1] - a[1]) * .22);
+      const a = xy[i], b = xy[i + 1], f = Math.min(1, done - i), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - Math.min(70, Math.hypot(b[0] - a[0], b[1] - a[1]) * .22) * bend;
       c.beginPath(); c.moveTo(a[0], a[1]);
       for (let k = 1; k <= 28; k++) { const u = Math.min(f, k / 28), v = 1 - u; hx = v * v * a[0] + 2 * v * u * mx + u * u * b[0]; hy = v * v * a[1] + 2 * v * u * my + u * u * b[1]; c.lineTo(hx, hy); if (u >= f) break; }
       c.stroke();
@@ -190,10 +203,24 @@ function frame() {
     c.shadowBlur = 0;
     xy.forEach((q, i) => {
       if (i > done + .001) return;
-      c.fillStyle = '#e9c877'; c.beginPath(); c.arc(q[0], q[1], routes.length > 1 ? 4 : 10, 0, 6.2832); c.fill();
-      if (routes.length === 1) { c.fillStyle = '#1b1304'; c.font = '500 12px ' + getComputedStyle(document.body).fontFamily; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), q[0], q[1] + .5); }
+      const one = routes.length === 1 || jr.focus === rt.id;
+      c.fillStyle = col; c.beginPath(); c.arc(q[0], q[1], one ? 10 : 4, 0, 6.2832); c.fill();
+      if (one) { c.fillStyle = '#1b1304'; c.font = '600 12px ' + getComputedStyle(document.body).fontFamily; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(LNG.num(i + 1), q[0], q[1] + .5); }
+      if (!dim) labels.push({ x: q[0], y: q[1], text: cityOf(rt.pts[i].t), big: one });
     });
     if (done < n - 1) { c.save(); c.shadowColor = '#fff3c4'; c.shadowBlur = 16; c.fillStyle = '#fff3c4'; c.beginPath(); c.arc(hx, hy, 5, 0, 6.2832); c.fill(); c.restore(); }
+    c.globalAlpha = 1;
+  });
+  /* city names, once per place, beside the dot, with a dark edge so they read on the map */
+  const seenAt = new Set(), ff = getComputedStyle(document.body).fontFamily;
+  c.textBaseline = 'middle'; c.lineJoin = 'round';
+  labels.forEach(l => {
+    const key = Math.round(l.x / 14) + ',' + Math.round(l.y / 14); if (seenAt.has(key) || !l.text) return; seenAt.add(key);
+    c.font = (l.big ? '600 13px ' : '500 11.5px ') + ff;
+    const w = c.measureText(l.text).width, off = l.big ? 15 : 8, right = l.x + off + w < cw - 4, x = right ? l.x + off : l.x - off;
+    c.textAlign = right ? 'left' : 'right';
+    c.strokeStyle = 'rgba(5,6,10,.92)'; c.lineWidth = 3.5; c.strokeText(l.text, x, l.y);
+    c.fillStyle = '#f6ecd0'; c.fillText(l.text, x, l.y);
   });
   if (busy && X.dlg.open) jr.raf = requestAnimationFrame(frame);
 }
@@ -208,11 +235,34 @@ function openJourneys(first) {
     if (!FT.geo) { box.append(el('p', { class: 'muted', text: P('Loading the map…', 'جارٍ تحميل الخريطة…') })); return; }
     const P0 = FT.tree.people, sel = el('select', { id: 'jr-who', onchange: () => { jr.who = sel.value; play(); X.repaint(); } }, X.opt('*', P('Everyone', 'الجميع')));
     X.people().forEach(k => sel.append(X.opt(k, FT.label(P0[k])))); if (jr.who !== '*' && !P0[jr.who]) jr.who = '*'; sel.value = jr.who;
-    const ids = jr.who === '*' ? X.people() : [jr.who], made = ids.map(k => Object.assign({ id: k }, route(P0[k])));
+    const ids = jr.who === '*' ? X.people() : [jr.who], made = ids.map((k, i) => Object.assign({ id: k, col: JR_COLS[i % JR_COLS.length], bend: ids.length > 1 ? .45 + (i % 8) * .22 : 1 }, route(P0[k])));
     jr.routes = made.filter(m => m.pts.length >= 2);
     if (jr.who !== '*' && !jr.routes.length) jr.routes = made.filter(m => m.pts.length);
-    box.append(el('div', { class: 'row' }, el('div', { class: 'grow' }, X.field(P('Whose journey', 'رحلة مَن'), sel)), btn(P('Play again', 'إعادة العرض'), play)), el('canvas', { id: 'jr-cv' }));
-    if (jr.who === '*') box.append(el('p', { class: 'muted', text: jr.routes.length ? P(jr.routes.length + (jr.routes.length === 1 ? ' journey' : ' journeys') + ' drawn. Pick one person to see each stop.', 'عدد الرحلات المرسومة: ' + jr.routes.length + '. اختر شخصًا واحدًا لرؤية كل محطة.') : P('Nobody has a journey yet. Open a person and fill in the birthplace, where they live, and the places in between.', 'لا توجد رحلات بعد. افتح شخصًا واملأ مكان الميلاد ومكان السكن والأماكن بينهما.') }));
+    if (jr.focus && !jr.routes.some(m => m.id === jr.focus)) jr.focus = '';
+    const cv = el('canvas', { id: 'jr-cv', title: P('Tap a line to see whose journey it is', 'اضغط على خط لترى رحلة مَن') });
+    cv.addEventListener('click', e => {
+      const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, bd = 16;
+      jr.hits.forEach(h => h.samples.forEach(q => { const d = Math.hypot(q[0] - x, q[1] - y); if (d < bd) { bd = d; best = h.id; } }));
+      jr.focus = best && best !== jr.focus ? best : ''; jr.t0 = 0; X.repaint();
+    });
+    box.append(el('div', { class: 'row' }, el('div', { class: 'grow' }, X.field(P('Whose journey', 'رحلة مَن'), sel)), btn(P('Play again', 'إعادة العرض'), play)), cv);
+    /* whose line is whose: a key with each person's colour; tap a name to bring their journey forward */
+    if (jr.who === '*' && jr.routes.length > 1) {
+      const key = el('div', { class: 'jr-key', role: 'group', 'aria-label': P('Whose line is whose', 'لمن كل خط') });
+      jr.routes.forEach(m => {
+        const b = el('button', { class: 'jr-chip' + (jr.focus === m.id ? ' on' : ''), type: 'button', 'aria-pressed': jr.focus === m.id ? 'true' : 'false', onclick: () => { jr.focus = jr.focus === m.id ? '' : m.id; jr.t0 = 0; X.repaint(); } },
+          el('span', { class: 'jr-dot', style: 'background:' + m.col }), el('span', { keep: true, dir: 'auto', text: FT.label(P0[m.id]) }));
+        key.append(b);
+      });
+      box.append(key);
+    }
+    if (jr.who === '*' && jr.focus) {
+      const m = jr.routes.find(x => x.id === jr.focus);
+      if (m) box.append(el('div', { class: 'card jr-pick' }, el('p', { class: 'jr-name', keep: true, dir: 'auto' }, el('span', { class: 'jr-dot', style: 'background:' + m.col }), FT.label(P0[m.id])),
+        el('p', { class: 'body', keep: true, dir: 'auto', text: m.pts.map(q => cityOf(q.t) + (q.y ? ' (' + LNG.num(q.y) + ')' : '')).join(LNG.ar ? ' ← ' : ' → ') }),
+        el('div', { class: 'row' }, btn(P('Only their journey', 'رحلته فقط'), () => { jr.who = m.id; jr.focus = ''; play(); X.repaint(); }), btn(P('Open their profile', 'افتح ملفه'), () => { X.dlg.close(); FT.openPanel(m.id); }))));
+    }
+    if (jr.who === '*' && !jr.focus) box.append(el('p', { class: 'muted', text: jr.routes.length ? P(jr.routes.length + (jr.routes.length === 1 ? ' journey' : ' journeys') + ' drawn. Tap a line or a name to see whose journey it is.', 'عدد الرحلات المرسومة: ' + jr.routes.length + '. اختر شخصًا واحدًا لرؤية كل محطة.') : P('Nobody has a journey yet. Open a person and fill in the birthplace, where they live, and the places in between.', 'لا توجد رحلات بعد. افتح شخصًا واملأ مكان الميلاد ومكان السكن والأماكن بينهما.') }));
     else {
       const m = made[0];
       if (m.pts.length >= 2) { const ol = el('ol'); m.pts.forEach(q => ol.append(el('li', { keep: true, dir: 'auto', text: LNG.place(q.t) + (q.y ? ' · ' + LNG.num(q.y) : '') }))); box.append(ol); }
