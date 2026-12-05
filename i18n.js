@@ -286,6 +286,9 @@ const api = window.FTLang = {
   place(t) { return lang === 'ar' ? placeAr(t) : t; },
   num(v) { return lang === 'ar' ? arNum(v) : String(v); },
   arNum, placeAr, zodiac,
+  /* the painted figure for a sign, from the family's zodiac painting */
+  signImg(z, cls) { if (!z) return null; const im = document.createElement('img'); im.src = 'art/zodiac/' + z.key + '.webp'; im.alt = ''; im.className = 'zfig' + (cls ? ' ' + cls : ''); im.decoding = 'async'; return im; },
+  signName(z) { return z ? (lang === 'ar' ? 'برج ' + z.ar : z.en) : ''; },
   signText(z) { return z ? (lang === 'ar' ? z.sym + ' برج ' + z.ar : z.sym + ' ' + z.en) : ''; }
 };
 dress();

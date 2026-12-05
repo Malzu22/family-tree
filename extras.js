@@ -464,7 +464,8 @@ function showSign() {
   if (!out) { out = el('p', { id: 'x-sign', class: 'tip', keep: true }); $('d-b').closest('.field').append(out); ['b-month', 'b-day'].forEach(k => $(k).addEventListener('input', showSign)); }
   const p = FT.tree && FT.isPerson(FT.selected) ? FT.tree.people[FT.selected] : null, m = +$('b-month').value || 0, d = Math.floor(+$('b-day').value) || 0;
   const z = p && !p.pet && d >= 1 && d <= 31 ? LNG.zodiac(m, d) : null;
-  out.textContent = z ? P('Zodiac sign: ', 'البرج: ') + LNG.signText(z) : ''; out.hidden = !z;
+  out.textContent = ''; out.hidden = !z;
+  if (z) out.append(LNG.signImg(z, 'x-zimg'), P('Zodiac sign: ', 'البرج: ') + LNG.signName(z));
 }
 function titleExtras() {
   let inp = $('x-title-ar');

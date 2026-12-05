@@ -33,6 +33,9 @@ A family tree that relatives fill in together. It is a static page (this reposit
 | `extras.js` | Invite links, stories and voices, news, recipes, suggestions, recent changes |
 | `extras2.js` | Cards, the journey map, the slideshow |
 | `extras.css` | Styles for the above, and the right-to-left layout |
+| `easy.js` | The profile page, Find someone, and the How to use card |
+| `places-ar.js` | Place names in Arabic |
+| `art/` | Gold leaf, black paper, the ensō and the twelve zodiac figures, cut from the family's zodiac painting |
 | `config.js` | Which Firebase project the page talks to (identifiers, not secrets) |
 | `firestore.rules` | The rules the database enforces. They are the real locks; the page only hides what the rules would refuse |
 | `world.json`, `cities.json` | Map outline and city list for the "where everyone lives" map |

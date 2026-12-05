@@ -63,7 +63,7 @@ function drawView(id) {
   const parents = (g.par[id] || []).filter(k => k[0] !== '~' && T.people[k]);
   const facts = el('div', { class: 'pv-facts' },
     row(P('Birthday', 'تاريخ الميلاد'), born),
-    row(P('Zodiac sign', 'البرج'), z ? LNG.signText(z) : ''),
+    z ? el('div', { class: 'pv-row pv-zrow' }, el('div', { class: 'pv-lab', text: P('Zodiac sign', 'البرج') }), el('div', { class: 'pv-val pv-z' }, LNG.signImg(z, 'pv-zimg'), el('span', { text: LNG.signName(z) }))) : null,
     row(P('Born in', 'مكان الميلاد'), LNG.place(p.place.trim())),
     row(P('Lives in', 'يقيم في'), LNG.place(p.city.trim())),
     mateP ? row(P('Married to', 'متزوج من'), [link(mate)].concat(wedQ.m || wedQ.y ? [document.createTextNode((AR ? 'منذ ' : 'since ') + fullDate(wedQ))] : [])) : null,
@@ -131,7 +131,14 @@ function menuRows() {
 LNG.add({ 'Find someone': 'البحث عن شخص', 'Profile': 'الملف الشخصي', 'Tap a picture to see that person.': 'اضغط على أي صورة لرؤية ذلك الشخص.',
   'Show more under each picture: both names, nicknames, birthdays and places': 'إظهار المزيد تحت كل صورة: الاسمان واللقب وتاريخ ومكان الميلاد' });
 
-FT.on('panel', id => { if (id && FT.isPerson(id) && !FT.editing) drawView(id); if (id === '#more') menuRows(); });
+function bdayFigures() {
+  document.querySelectorAll('#bday-list li[data-id]').forEach(li => {
+    if (li.querySelector('.zfig')) return; const p = FT.tree.people[li.dataset.id]; if (!p) return;
+    const q = FT.dp(p.born), z = LNG.zodiac(q.m, q.d), b = li.querySelector('.rowb'); if (!z || !b) return;
+    const im = LNG.signImg(z, 'bd-z'); im.title = LNG.signName(z); b.insertBefore(im, b.firstChild);
+  });
+}
+FT.on('panel', id => { if (id && FT.isPerson(id) && !FT.editing) drawView(id); if (id === '#more') menuRows(); if (id === '#bdays') setTimeout(bdayFigures, 0); });
 FT.on('ui', () => { sync(); firstHelp(); if (!$('g-more').hidden) menuRows(); if (FT.selected && FT.isPerson(FT.selected) && !FT.editing) drawView(FT.selected); });
 FT.on('lang', () => { if (FT.selected && FT.isPerson(FT.selected) && !FT.editing) drawView(FT.selected); if (helpD.open) openHelp(); });
 Object.assign(X, { openHelp });

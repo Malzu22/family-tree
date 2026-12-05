@@ -27,16 +27,24 @@ function line(c, text, y, weight, size, fam, maxW, fill) {
   c.direction = /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr';
   c.fillStyle = fill; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(text, 540, y);
 }
-function drawCard(kind, id) {
-  const P0 = FT.tree.people, T = FT.theme, cv = document.createElement('canvas'), c = cv.getContext('2d'); cv.width = 1080; cv.height = 1350;
-  const gold = c.createLinearGradient(0, 0, 1080, 1350); gold.addColorStop(0, T.metal[0]); gold.addColorStop(.45, T.metal[1]); gold.addColorStop(1, T.metal[2]);
+function drawCard(kind, id, zimg) {
+  const P0 = FT.tree.people, T = FT.theme, A = FT.paint, cv = document.createElement('canvas'), c = cv.getContext('2d'); cv.width = 1080; cv.height = 1350;
+  const rnd = A.mulberry(13 + id.length * 97 + id.charCodeAt(0));
+  /* black stone, gold leaf and kintsugi veins, like the family's zodiac painting */
   c.fillStyle = T.bg; c.fillRect(0, 0, 1080, 1350);
-  const glow = c.createRadialGradient(540, 600, 60, 540, 600, 860); glow.addColorStop(0, 'rgba(' + T.glow + ',.6)'); glow.addColorStop(1, 'rgba(' + T.glow + ',0)'); c.fillStyle = glow; c.fillRect(0, 0, 1080, 1350);
-  c.strokeStyle = gold; c.lineWidth = 4; c.strokeRect(36, 36, 1008, 1278); c.lineWidth = 1.5; c.strokeRect(54, 54, 972, 1242);
-  [[54, 54], [1026, 54], [54, 1296], [1026, 1296]].forEach(q => { c.save(); c.translate(q[0], q[1]); c.rotate(Math.PI / 4); c.fillStyle = gold; c.fillRect(-9, -9, 18, 18); c.restore(); });
-  const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (A.art.paper) { const pat = c.createPattern(A.art.paper, 'repeat'); try { pat.setTransform(new DOMMatrix().scale(1.6)); } catch (e) {} c.globalAlpha = .8; c.fillStyle = pat; c.fillRect(0, 0, 1080, 1350); c.globalAlpha = 1; }
+  const glow = c.createRadialGradient(540, 560, 60, 540, 560, 820); glow.addColorStop(0, 'rgba(' + T.glow + ',.22)'); glow.addColorStop(1, 'rgba(' + T.glow + ',0)'); c.fillStyle = glow; c.fillRect(0, 0, 1080, 1350);
+  c.save(); c.strokeStyle = A.leaf(c); c.lineCap = 'round'; c.lineJoin = 'round';
+  [[0, 0, .75], [1080, 0, 2.4], [0, 1350, -.75], [1080, 1350, 3.9]].forEach(k => { for (let i = 0; i < 2; i++) A.crack(c, k[0], k[1], k[2] + (rnd() - .5) * .9, 110 + rnd() * 120, 2.6 + rnd() * 1.4, rnd, 0); });
+  c.restore();
+  c.fillStyle = A.leaf(c); A.brushFrame(c, 44, 44, 992, 1262, 8, rnd);
+  const gold = A.leaf(c), now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const next = q => { let d = new Date(today.getFullYear(), q.m - 1, q.d || 1); if (d < today) d = new Date(today.getFullYear() + 1, q.m - 1, q.d || 1); return d; };
-  const frame = (pid, x, y, w, h) => { c.fillStyle = gold; c.fillRect(x - 8, y - 8, w + 16, h + 16); cover(c, FT.photos[pid], P0[pid], x, y, w, h); c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 2; c.strokeRect(x, y, w, h); };
+  const frame = (pid, x, y, w, h) => {
+    c.save(); c.shadowColor = 'rgba(0,0,0,.8)'; c.shadowBlur = 30; c.fillStyle = '#080706'; c.fillRect(x, y, w, h); c.restore();
+    cover(c, FT.photos[pid], P0[pid], x, y, w, h);
+    c.fillStyle = A.leaf(c); A.brushFrame(c, x - 12, y - 12, w + 24, h + 24, 14, rnd);
+  };
   let en = '', ar = '', sub = '', subAr = '', name = '';
   if (kind === 'wedding') {
     const b = P0[id], aId = FT.primaryOf(id), a = P0[aId], q = FT.dp(b.wed), n = q.y ? next(q).getFullYear() - q.y : 0;
@@ -45,27 +53,35 @@ function drawCard(kind, id) {
     en = enName(a) + ' & ' + enName(b); ar = arName(a) + ' و' + arName(b); name = en;
     sub = (n > 0 ? n + (n === 1 ? ' year' : ' years') + ' · ' : '') + EN_FULL[q.m - 1] + (q.d ? ' ' + q.d : '') + (q.y ? ', ' + q.y : '');
     subAr = (n > 0 ? LNG.arNum(n) + ' ' + (n > 10 ? 'عامًا' : n > 2 ? 'أعوام' : n === 2 ? 'عامان' : 'عام') + ' · ' : '') + (q.d ? LNG.arNum(q.d) + ' ' : '') + LNG.arMonths[q.m - 1] + (q.y ? ' ' + LNG.arNum(q.y) : '');
-    line(c, en, 900, 600, 62, FT.FS, 940, T.name); line(c, ar, 978, 700, 54, 'Amiri,' + FT.FS, 940, T.name);
+    line(c, en, 910, 600, 62, FT.FS, 940, T.name); line(c, ar, 988, 700, 54, 'Amiri,' + FT.FS, 940, T.name);
+    line(c, sub, 1080, 500, 36, FT.FS, 900, T.role); line(c, subAr, 1134, 400, 34, 'Amiri,' + FT.FS, 900, T.role);
   } else {
-    const p = P0[id], q = FT.dp(p.born), n = q.y ? next(q).getFullYear() - q.y : 0;
-    line(c, 'HAPPY BIRTHDAY', 176, 700, 70, FT.FD, 900, gold); line(c, 'عيد ميلاد سعيد', 262, 700, 60, 'Amiri,' + FT.FS, 900, gold);
-    frame(id, 300, 330, 480, 552);
+    const p = P0[id], q = FT.dp(p.born), n = q.y ? next(q).getFullYear() - q.y : 0, z = LNG.zodiac(q.m, q.d);
+    line(c, 'HAPPY BIRTHDAY', 132, 700, 70, FT.FD, 900, gold); line(c, 'عيد ميلاد سعيد', 208, 700, 58, 'Amiri,' + FT.FS, 900, gold);
+    /* the person inside the ensō, their zodiac figure beneath */
+    if (A.art.enso) c.drawImage(A.art.enso, 540 - 284, 548 - 284, 568, 568);
+    frame(id, 335, 300, 410, 470);
+    if (zimg) { const hh = 170, ww = Math.min(360, hh * zimg.naturalWidth / zimg.naturalHeight), h2 = ww * zimg.naturalHeight / zimg.naturalWidth; c.drawImage(zimg, 540 - ww / 2, 985 - h2, ww, h2); }
     en = enName(p); ar = p.ar.trim(); name = en;
-    const z = LNG.zodiac(q.m, q.d);
     sub = (n > 0 && n < 125 ? 'Turning ' + n + ' · ' : '') + EN_FULL[q.m - 1] + ' ' + q.d + (z ? ' · ' + z.en : '');
     subAr = (n > 0 && n < 125 ? 'يبلغ ' + LNG.arNum(n) + ' · ' : '') + LNG.arNum(q.d) + ' ' + LNG.arMonths[q.m - 1] + (z ? ' · برج ' + z.ar : '');
-    line(c, en, 990, 600, 68, FT.FS, 940, T.name); if (ar && ar !== en) line(c, ar, 1068, 700, 56, 'Amiri,' + FT.FS, 940, T.name);
+    line(c, en, 1062, 600, 64, FT.FS, 940, T.name); if (ar && ar !== en) line(c, ar, 1134, 700, 54, 'Amiri,' + FT.FS, 940, T.name);
+    line(c, sub, 1200, 500, 34, FT.FS, 900, T.role); line(c, subAr, 1250, 400, 32, 'Amiri,' + FT.FS, 900, T.role);
   }
-  const y0 = kind === 'wedding' ? 1070 : 1150;
-  line(c, sub, y0, 500, 36, FT.FS, 900, T.role); line(c, subAr, y0 + 54, 400, 34, 'Amiri,' + FT.FS, 900, T.role);
-  line(c, (FT.tree.title || '').toUpperCase(), 1272, 600, 24, FT.FD, 900, 'rgba(' + T.a + ',.75)');
+  line(c, (FT.tree.title || '').toUpperCase(), 1300, 600, 22, FT.FD, 900, 'rgba(' + T.a + ',.7)');
   return { cv, name };
 }
+const zodiacPic = z => new Promise(res => { if (!z) { res(null); return; } const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = 'art/zodiac/' + z.key + '.webp'; });
 function card(kind, id) {
   if (!FT.tree || !FT.tree.people[id]) return;
-  const made = drawCard(kind, id), fileName = (kind === 'wedding' ? 'Anniversary ' : 'Birthday ') + made.name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() + '.png';
-  let blob = null, url = '';
-  made.cv.toBlob(b => { blob = b; if (b) url = URL.createObjectURL(b); X.repaint(); }, 'image/png');
+  const q = FT.dp(FT.tree.people[id].born);
+  let blob = null, url = '', fileName = 'Card.png';
+  zodiacPic(kind === 'wedding' ? null : LNG.zodiac(q.m, q.d)).then(zimg => {
+    if (!FT.tree || !FT.tree.people[id]) return;
+    const made = drawCard(kind, id, zimg);
+    fileName = (kind === 'wedding' ? 'Anniversary ' : 'Birthday ') + made.name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() + '.png';
+    made.cv.toBlob(b => { blob = b; if (b) url = URL.createObjectURL(b); X.repaint(); }, 'image/png');
+  });
   X.show(() => kind === 'wedding' ? P('Anniversary card', 'بطاقة ذكرى الزواج') : P('Birthday card', 'بطاقة عيد ميلاد'), box => {
     if (!blob) { box.append(el('p', { class: 'muted', text: P('Making the card…', 'جارٍ إنشاء البطاقة…') })); return; }
     const file = (() => { try { return new File([blob], fileName, { type: 'image/png' }); } catch (e) { return null; } })();
@@ -216,7 +232,7 @@ function slideshow() {
   const caption = id => {
     const p = P0[id], main = FT.label(p), other = LNG.ar ? (p.ar.trim() ? p.name.trim() : '') : p.ar.trim(), r = star && star !== id ? KIN.relate(g, star, id) : null;
     const role = LNG.ar ? ((r && r.arLabel) || LNG.t(p.role.trim())) : p.role.trim(), b = FT.showDate(p.born), pl = p.place.trim();
-    return { title: main, sub: [other, p.nick.trim() ? '“' + p.nick.trim() + '”' : '', role].filter(Boolean).join(' · '), more: (b || pl) ? LNG.born(b, pl, p.pet ? null : LNG.zodiac(FT.dp(p.born).m, FT.dp(p.born).d)) : '' };
+    return { z: p.pet ? null : LNG.zodiac(FT.dp(p.born).m, FT.dp(p.born).d), title: main, sub: [other, p.nick.trim() ? (/[\u0600-\u06ff]/.test(p.nick) ? '«' + p.nick.trim() + '»' : '“' + p.nick.trim() + '”') : '', role].filter(Boolean).join(' · '), more: (b || pl) ? LNG.born(b, pl, p.pet ? null : LNG.zodiac(FT.dp(p.born).m, FT.dp(p.born).d)) : '' };
   };
   order.forEach(id => { const ph = FT.photos[id]; slides.push(Object.assign({ id, src: ph && ph.data ? ph.data : '', letter: FT.label(P0[id]).trim().charAt(0).toUpperCase() }, caption(id))); });
   const root = el('div', { class: 'show', role: 'dialog', 'aria-label': P('Slideshow', 'عرض الصور') }), stage = el('div'), ctl = el('div', { class: 'show-bar' });
@@ -228,7 +244,7 @@ function slideshow() {
     if (s.tree) { const c = document.createElement('canvas'), src = FT.canvas, k = Math.min(1, 1920 / src.width); c.width = Math.round(src.width * k); c.height = Math.round(src.height * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); f.append(c); }
     else if (s.src) f.append(el('img', { src: s.src, alt: '' }));
     else f.append(el('div', { class: 'mono', text: s.letter || '?' }));
-    return el('div', { class: 'show-slide' }, f, el('h3', { keep: true, dir: 'auto', text: s.title }), s.sub ? el('p', { keep: true, dir: 'auto', text: s.sub }) : null, s.more ? el('p', { keep: true, dir: 'auto', text: s.more }) : null);
+    return el('div', { class: 'show-slide' }, f, el('h3', { keep: true, dir: 'auto', text: s.title }), s.sub ? el('p', { keep: true, dir: 'auto', text: s.sub }) : null, s.more ? el('p', { keep: true, dir: 'auto', text: s.more }) : null, s.z && !s.tree ? LNG.signImg(s.z, 'show-z') : null);
   }
   function go(step) {
     clearTimeout(timer);

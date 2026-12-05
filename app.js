@@ -740,6 +740,55 @@ function layout() {
 }
 
 /* ---------- painting ---------- */
+/* ---------- painting style: gold leaf and kintsugi cracks on black stone, taken from the family's zodiac painting ---------- */
+const ART = {};
+['paper', 'gold', 'enso'].forEach(k => { const im = new Image(); im.onload = () => { ART[k] = im; if (k === 'gold') ART.silver = greyOf(im); renderSoon(); }; im.src = 'art/' + k + '.webp'; });
+function greyOf(im) {
+  const cv2 = document.createElement('canvas'); cv2.width = im.naturalWidth; cv2.height = im.naturalHeight;
+  const g = cv2.getContext('2d'); g.drawImage(im, 0, 0);
+  try { const d = g.getImageData(0, 0, cv2.width, cv2.height), a = d.data; for (let i = 0; i < a.length; i += 4) { const v = Math.min(255, (a[i] * .3 + a[i + 1] * .59 + a[i + 2] * .11) * 1.12); a[i] = v; a[i + 1] = v * 1.01; a[i + 2] = Math.min(255, v * 1.06); } g.putImageData(d, 0, 0); } catch (e) {}
+  return cv2;
+}
+/* the gold leaf itself, as a fill */
+function leaf(c) {
+  const im = T === THEMES.silver ? ART.silver : ART.gold;
+  return im ? c.createPattern(im, 'repeat') : metal(c, 0, 0, 260, 260);
+}
+/* one stroke of a brush: full in the middle, thin and broken at both ends */
+function brush(c, x0, y0, x1, y1, w, rnd) {
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / len, ny = (x1 - x0) / len, n = Math.max(6, Math.ceil(len / 12)), top = [], bot = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, taper = Math.min(1, t * 7, (1 - t) * 7), ww = w * (.3 + .7 * taper) * (.82 + rnd() * .36) / 2, px = x0 + (x1 - x0) * t, py = y0 + (y1 - y0) * t;
+    top.push([px + nx * ww, py + ny * ww]); bot.push([px - nx * ww, py - ny * ww]);
+  }
+  c.beginPath(); top.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); bot.reverse().forEach(q => c.lineTo(q[0], q[1])); c.closePath(); c.fill();
+  const a0 = c.globalAlpha;
+  for (let i = 0, k = len / 10; i < k; i++) { const t = rnd(), o = (rnd() - .5) * w * 1.5; c.globalAlpha = a0 * (.3 + rnd() * .55); c.fillRect(x0 + (x1 - x0) * t + nx * o, y0 + (y1 - y0) * t + ny * o, .8 + rnd() * 2.4, .8 + rnd() * 1.4); }
+  c.globalAlpha = a0;
+}
+/* a frame painted with four brush strokes that run a little past the corners */
+function brushFrame(c, x, y, w, h, b, rnd) {
+  const o = b * .45, m = b / 2;
+  brush(c, x - o, y + m, x + w + o, y + m, b, rnd); brush(c, x + w - m, y - o, x + w - m, y + h + o, b, rnd);
+  brush(c, x + w + o, y + h - m, x - o, y + h - m, b, rnd); brush(c, x + m, y + h + o, x + m, y - o, b, rnd);
+}
+/* a kintsugi crack: a gold vein that wanders and sometimes splits */
+function crack(c, x, y, a, len, w, rnd, depth) {
+  c.lineWidth = w; c.beginPath(); c.moveTo(x, y);
+  let left = len;
+  while (left > 0) {
+    const step = 10 + rnd() * 26; a += (rnd() - .5) * .9; x += Math.cos(a) * step; y += Math.sin(a) * step; left -= step; c.lineTo(x, y);
+    if (depth < 2 && rnd() < .13) { c.stroke(); crack(c, x, y, a + (rnd() < .5 ? -1 : 1) * (.5 + rnd() * .7), left * (.3 + rnd() * .4), w * .6, rnd, depth + 1); c.lineWidth = w; c.beginPath(); c.moveTo(x, y); }
+    w = Math.max(.6, w * .97); c.lineWidth = w;
+  }
+  c.stroke();
+}
+/* a flake of gold leaf */
+function fleck(c, x, y, r, rnd) {
+  c.beginPath(); const n = 5 + (rnd() * 3 | 0);
+  for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + rnd() * .5, q = r * (.45 + rnd() * .75); c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+  c.closePath(); c.fill();
+}
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function metal(c, x0, y0, x1, y1) {
   const g = c.createLinearGradient(x0, y0, x1, y1);
@@ -750,45 +799,6 @@ function ink(c, y0, y1) {
   const g = c.createLinearGradient(0, y0, 0, y1);
   g.addColorStop(0, T.ink[0]); g.addColorStop(.5, T.ink[1]); g.addColorStop(1, T.ink[2]);
   return g;
-}
-function plateFill(c, y, h) {
-  const g = c.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, T.plate[0]); g.addColorStop(.55, T.plate[1]); g.addColorStop(1, T.plate[2]);
-  return g;
-}
-function diamond(c, x, y, r) {
-  c.save(); c.translate(x, y); c.rotate(Math.PI / 4);
-  c.shadowColor = 'rgba(' + T.halo + ',.8)'; c.shadowBlur = 6;
-  c.fillStyle = metal(c, -r, -r, r, r); c.fillRect(-r * .72, -r * .72, r * 1.44, r * 1.44);
-  c.restore();
-}
-function star5(c, x, y, r) {
-  c.beginPath();
-  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .42 : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
-  c.closePath(); c.fill();
-}
-function rule(c, cx, y, w) {
-  const g = c.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
-  g.addColorStop(0, A(0)); g.addColorStop(.5, A(.95)); g.addColorStop(1, A(0));
-  c.fillStyle = g; c.fillRect(cx - w / 2, y, w, 1.2);
-  c.save(); c.translate(cx, y + .6); c.rotate(Math.PI / 4); c.fillStyle = T.ink[1]; c.fillRect(-2.4, -2.4, 4.8, 4.8); c.restore();
-}
-function laurel(c, x, cy, R, dir) {
-  c.save(); c.translate(x, cy); c.scale(dir, 1);
-  const rx = R * .5, ry = R, n = 8;
-  c.strokeStyle = T.leaf[1]; c.lineWidth = 1.3; c.beginPath();
-  for (let i = 0; i <= 24; i++) { const a = (78 - i / 24 * 156) * Math.PI / 180, px = Math.cos(a) * rx, py = Math.sin(a) * ry; if (i) c.lineTo(px, py); else c.moveTo(px, py); }
-  c.stroke();
-  for (let i = 0; i < n; i++) {
-    const a = (70 - i / (n - 1) * 146) * Math.PI / 180, px = Math.cos(a) * rx, py = Math.sin(a) * ry;
-    const way = Math.atan2(-Math.cos(a) * ry, Math.sin(a) * rx);
-    [-.62, .62].forEach(off => {
-      c.save(); c.translate(px, py); c.rotate(way + off);
-      c.beginPath(); c.ellipse(9, 0, 9, 3.3, 0, 0, 6.2832);
-      c.fillStyle = off < 0 ? T.leaf[0] : T.leaf[1]; c.fill(); c.restore();
-    });
-  }
-  c.restore();
 }
 function portrait(c, m, p, x, y, w, h) {
   const ph = photos[m.id], cx = x + w / 2;
@@ -829,33 +839,25 @@ function textRows(c, rows, cx, y) {
 }
 function member(c, m) {
   const p = tree.people[m.id]; if (!p) return;
-  const x = m.px, y = m.py, w = m.pw, h = m.ph, b = m.feat ? 11 : 8;
-  c.save(); c.shadowColor = 'rgba(' + T.halo + ',.5)'; c.shadowBlur = m.feat ? 44 : 24;
-  c.fillStyle = metal(c, x, y, x + w, y + h); c.fillRect(x, y, w, h); c.restore();
-  c.lineWidth = 1; c.strokeStyle = 'rgba(255,252,236,.85)'; c.strokeRect(x + .5, y + .5, w - 1, h - 1);
-  c.strokeStyle = 'rgba(0,0,0,.38)'; c.strokeRect(x + b * .5, y + b * .5, w - b, h - b);
-  const ix = x + b, iy = y + b, iw = w - 2 * b, ih = h - 2 * b, q = m.feat ? 5 : 4;
-  c.fillStyle = '#090705'; c.fillRect(ix, iy, iw, ih);
-  c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeRect(ix - .5, iy - .5, iw + 1, ih + 1);
-  portrait(c, m, p, ix + q, iy + q, iw - 2 * q, ih - 2 * q);
-  c.strokeStyle = A(.95); c.strokeRect(ix + q - .5, iy + q - .5, iw - 2 * q + 1, ih - 2 * q + 1);
-  const r = m.feat ? 7 : 5;
-  [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].forEach(k => diamond(c, k[0], k[1], r));
+  const x = m.px, y = m.py, w = m.pw, h = m.ph, b = m.feat ? 11 : 8, rnd = mulberry(7 + m.px * 13 + m.py * 7);
+  /* one soft shadow per frame; the brush strokes themselves stay sharp, which also keeps drawing quick */
+  c.save(); c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = m.feat ? 26 : 16; c.fillStyle = '#080706'; c.fillRect(x + b * .4, y + b * .4, w - b * .8, h - b * .8); c.restore();
+  portrait(c, m, p, x + b, y + b, w - 2 * b, h - 2 * b);
+  c.fillStyle = leaf(c); brushFrame(c, x, y, w, h, b, rnd);
+  c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 1; c.strokeRect(x + b - .5, y + b - .5, w - 2 * b + 1, h - 2 * b + 1);
 
   c.textAlign = 'center'; c.textBaseline = 'top';
   if (m.feat) {
-    const px = m.cx - m.plateW / 2, py = y + h - 8, pw = m.plateW, pH = m.plateH;
-    laurel(c, px + 2, py + pH / 2, pH * .72, -1); laurel(c, px + pw - 2, py + pH / 2, pH * .72, 1);
-    c.save(); c.shadowColor = 'rgba(0,0,0,.8)'; c.shadowBlur = 18; c.fillStyle = plateFill(c, py, pH); c.fillRect(px, py, pw, pH); c.restore();
-    c.strokeStyle = metal(c, px, py, px + pw, py + pH); c.lineWidth = 2.5; c.strokeRect(px + 1.25, py + 1.25, pw - 2.5, pH - 2.5);
-    c.strokeStyle = A(.55); c.lineWidth = 1; c.strokeRect(px + 6.5, py + 6.5, pw - 13, pH - 13);
+    const py = y + h - 8, pH = m.plateH;
     font(c, 700, m.size, FD);
-    const lh = m.size * 1.24, top = py + (pH - m.lines.length * lh) / 2 + m.size * .14;
-    c.fillStyle = ink(c, top, top + m.lines.length * lh);
+    const lh = m.size * 1.24, top = Math.max(y + h + 12, py + (pH - m.lines.length * lh) / 2 + m.size * .2);
+    c.save(); c.fillStyle = leaf(c); c.shadowColor = 'rgba(0,0,0,.95)'; c.shadowBlur = 10;
     m.lines.forEach((l, i) => c.fillText(l, m.cx, top + i * lh));
-    c.fillStyle = T.ink[1];
-    [-24, 0, 24].forEach(dx => star5(c, m.cx + dx, py + pH + 19, 6.5));
-    textRows(c, m.rows, m.cx, py + pH + 36);
+    c.shadowBlur = 0; c.shadowColor = 'transparent';
+    const wd = Math.min(m.plateW, Math.max.apply(0, m.lines.map(l => c.measureText(l).width)) + 30);
+    const uy = Math.max(py + pH + 12, top + m.lines.length * lh + 6);
+    brush(c, m.cx - wd / 2, uy, m.cx + wd / 2, uy, 4.5, rnd); c.restore();
+    textRows(c, m.rows, m.cx, uy + 18);
     return;
   }
   let ty = y + h + 14, widest = 0;
@@ -863,73 +865,56 @@ function member(c, m) {
   c.fillStyle = m.ghost ? T.ghost : T.name;
   m.lines.forEach(l => { c.fillText(l, m.cx, ty); widest = Math.max(widest, c.measureText(l).width); ty += m.lh; });
   ty = textRows(c, m.pre, m.cx, ty);
-  rule(c, m.cx, ty + 3, Math.min(m.w, widest + 44));
+  const rw = Math.min(m.w, widest + 30); c.fillStyle = leaf(c); c.globalAlpha = .85; brush(c, m.cx - rw / 2, ty + 4, m.cx + rw / 2, ty + 4, 2.6, rnd); c.globalAlpha = 1;
   textRows(c, m.post, m.cx, ty + 12);
 }
 function ribbon(c) {
-  const t = L.title, x = t.x, y = t.y, w = t.w, h = t.h, d = 16;
-  [[-1, x], [1, x + w]].forEach(k => {
-    const dir = k[0], ex = k[1], a = ex - dir * 30, o = ex + dir * 38;
-    c.beginPath(); c.moveTo(a, y + d); c.lineTo(o, y + d); c.lineTo(o - dir * 16, y + d + h / 2); c.lineTo(o, y + d + h); c.lineTo(a, y + d + h); c.closePath();
-    c.fillStyle = T.tail; c.fill(); c.strokeStyle = T.metal[4]; c.lineWidth = 1.5; c.stroke();
-    c.beginPath(); c.moveTo(ex, y + h); c.lineTo(a, y + h); c.lineTo(a, y + h + d); c.closePath(); c.fillStyle = T.fold; c.fill();
-  });
-  c.save(); c.shadowColor = 'rgba(' + T.halo + ',.4)'; c.shadowBlur = 34; c.fillStyle = plateFill(c, y, h); c.fillRect(x, y, w, h); c.restore();
-  c.strokeStyle = metal(c, x, y, x + w, y + h); c.lineWidth = 3; c.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
-  c.strokeStyle = A(.6); c.lineWidth = 1; c.strokeRect(x + 7.5, y + 7.5, w - 15, h - 15);
+  const t = L.title, x = t.x, y = t.y, w = t.w, h = t.h, rnd = mulberry(4242);
   font(c, 700, t.size, FD); c.textAlign = 'center'; c.textBaseline = 'middle';
-  if ('letterSpacing' in c) c.letterSpacing = '2px';
-  c.fillStyle = ink(c, y + h * .24, y + h * .8); c.fillText(t.text, x + w / 2 + 1, y + h / 2 + 2);
+  if ('letterSpacing' in c) c.letterSpacing = '3px';
+  const tw = c.measureText(t.text).width;
+  c.save(); c.fillStyle = leaf(c); c.globalAlpha = .9;
+  brush(c, x + w / 2 - tw / 2 - 40, y + h - 4, x + w / 2 + tw / 2 + 40, y + h - 8, 7, rnd);
+  c.globalAlpha = .55; brush(c, x + w / 2 - tw / 2 + 10, y + h + 6, x + w / 2 + tw / 2 - 30, y + h + 4, 2.4, rnd);
+  c.globalAlpha = 1; c.fillText(t.text, x + w / 2, y + h / 2 - 4); c.restore();
   if ('letterSpacing' in c) c.letterSpacing = '0px';
-  c.fillStyle = T.ink[1]; star5(c, x + 34, y + h / 2, 9); star5(c, x + w - 34, y + h / 2, 9);
+  c.fillStyle = leaf(c); [[x + w / 2 - tw / 2 - 58, 5], [x + w / 2 + tw / 2 + 58, 4], [x + w / 2 + tw / 2 + 74, 2.4]].forEach(f => fleck(c, f[0], y + h - 6, f[1], rnd));
 }
 function scene(c) {
   c.direction = LNG.ar ? 'rtl' : 'ltr';
   T = THEMES[tree.theme] || THEMES.onyx;
   const W = L.W, H = L.H, rnd = mulberry(9173 + L.members.length * 131);
   c.fillStyle = T.bg; c.fillRect(0, 0, W, H);
+  if (ART.paper) {
+    c.save(); const pat = c.createPattern(ART.paper, 'repeat');
+    try { pat.setTransform(new DOMMatrix().scale(1.7)); } catch (e) {}
+    if (T !== THEMES.onyx) c.globalCompositeOperation = 'soft-light'; else c.globalAlpha = .75;
+    c.fillStyle = pat; c.fillRect(0, 0, W, H); c.restore();
+  }
   const g = c.createRadialGradient(L.focus.x, L.focus.y, 0, L.focus.x, L.focus.y, Math.max(W, H) * .62);
-  g.addColorStop(0, 'rgba(' + T.glow + ',.36)'); g.addColorStop(.45, 'rgba(' + T.glow + ',.14)'); g.addColorStop(1, 'rgba(' + T.glow + ',0)');
+  g.addColorStop(0, 'rgba(' + T.glow + ',.16)'); g.addColorStop(.5, 'rgba(' + T.glow + ',.05)'); g.addColorStop(1, 'rgba(' + T.glow + ',0)');
   c.fillStyle = g; c.fillRect(0, 0, W, H);
-
-  /* metal dust: a faint field everywhere, thick along the branches and around every frame */
-  const gauss = () => { let u = 0; while (!u) u = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.2832 * rnd()); };
-  const dot = (x, y, a, s) => { c.globalAlpha = a; c.fillStyle = T.dust[(rnd() * T.dust.length) | 0]; c.fillRect(x, y, s, s); };
-  c.save(); c.globalCompositeOperation = 'lighter';
-  for (let i = 0, n = W * H / 2400; i < n; i++) dot(rnd() * W, rnd() * H, .08 + rnd() * .3, .6 + rnd() * 1.1);
-  L.segs.forEach(s => { const len = Math.hypot(s[2] - s[0], s[3] - s[1]); for (let i = 0, n = len * .9; i < n; i++) { const t = rnd(); dot(s[0] + (s[2] - s[0]) * t + gauss() * 13, s[1] + (s[3] - s[1]) * t + gauss() * 13, .15 + rnd() * .55, .6 + rnd() * 1.5); } });
-  const boxes = L.members.map(m => [m.px, m.py, m.pw, m.ph, m.feat ? 1.6 : .9, m.feat ? 21 : 15]);
-  boxes.push([L.title.x, L.title.y, L.title.w, L.title.h, .8, 15]);
-  const edge = (b, d) => d < b[2] ? [b[0] + d, b[1]] : d < b[2] + b[3] ? [b[0] + b[2], b[1] + d - b[2]] : d < 2 * b[2] + b[3] ? [b[0] + 2 * b[2] + b[3] - d, b[1] + b[3]] : [b[0], b[1] + 2 * (b[2] + b[3]) - d];
-  boxes.forEach(b => { const per = 2 * (b[2] + b[3]); for (let i = 0, n = per * b[4]; i < n; i++) { const e = edge(b, rnd() * per); dot(e[0] + gauss() * b[5], e[1] + gauss() * b[5], .15 + rnd() * .6, .6 + rnd() * 1.6); } });
-  c.restore(); c.globalAlpha = 1;
-
-  c.strokeStyle = A(.6); c.lineWidth = 1.5; c.strokeRect(18, 18, W - 36, H - 36);
-  c.strokeStyle = A(.28); c.lineWidth = 1; c.strokeRect(25.5, 25.5, W - 51, H - 51);
-  [[18, 18], [W - 18, 18], [18, H - 18], [W - 18, H - 18]].forEach(k => diamond(c, k[0], k[1], 6));
-
+  painted(c, W, H, rnd);
   ribbon(c);
-  c.save(); c.lineWidth = 2; c.lineCap = 'round'; c.strokeStyle = T.line; c.shadowColor = 'rgba(' + T.halo + ',.75)'; c.shadowBlur = 9;
-  c.beginPath(); L.segs.forEach(s => { c.moveTo(s[0], s[1]); c.lineTo(s[2], s[3]); }); c.stroke(); c.restore();
-  L.joints.forEach(j => diamond(c, j[0], j[1], j[2]));
+  c.save(); c.fillStyle = leaf(c);
+  L.segs.forEach(sg => brush(c, sg[0], sg[1], sg[2], sg[3], 3.2, rnd));
+  L.joints.forEach(j => fleck(c, j[0], j[1], j[2] * 1.1, rnd)); c.restore();
   c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 500, 15, FS, !LNG.ar); c.fillStyle = T.role;
   L.notes.forEach(n => { const t = c.measureText(n.text).width <= n.max ? n.text : n.short && c.measureText(n.short).width <= n.max ? n.short : ''; if (t) c.fillText(t, n.x, n.y); });
+  /* the main person sits inside the ensō from the painting */
+  if (ART.enso) L.members.filter(m => m.feat).forEach(m => { const d = m.ph * 1.4; c.save(); c.drawImage(ART.enso, m.cx - d / 2, m.py + m.ph * .5 - d / 2, d, d); c.restore(); });
   L.members.forEach(m => member(c, m));
-
-  /* glints */
-  c.save(); c.globalCompositeOperation = 'lighter';
-  const glint = (x, y, r, a) => {
-    c.globalAlpha = a;
-    const gg = c.createRadialGradient(x, y, 0, x, y, r * 1.6);
-    gg.addColorStop(0, 'rgba(255,246,224,.95)'); gg.addColorStop(.3, 'rgba(' + T.halo + ',.4)'); gg.addColorStop(1, 'rgba(' + T.halo + ',0)');
-    c.fillStyle = gg; c.beginPath(); c.arc(x, y, r * 1.6, 0, 6.2832); c.fill();
-    const k = r * .11; c.fillStyle = '#fffaf0'; c.beginPath();
-    c.moveTo(x, y - r * 2.1); c.lineTo(x + k, y - k); c.lineTo(x + r * 2.1, y); c.lineTo(x + k, y + k);
-    c.lineTo(x, y + r * 2.1); c.lineTo(x - k, y + k); c.lineTo(x - r * 2.1, y); c.lineTo(x - k, y - k); c.closePath(); c.fill();
-  };
-  boxes.forEach(b => { const per = 2 * (b[2] + b[3]); for (let i = 0, n = b[4] > 1 ? 5 : 2; i < n; i++) { const e = edge(b, rnd() * per); glint(e[0] + gauss() * 6, e[1] + gauss() * 6, 2.5 + rnd() * 4, .5 + rnd() * .5); } });
-  for (let i = 0, n = W * H / 90000; i < n; i++) glint(rnd() * W, rnd() * H, 1.5 + rnd() * 3, .3 + rnd() * .5);
-  c.restore(); c.globalAlpha = 1;
+}
+/* kintsugi veins from the corners and edges, and flakes of gold leaf, the way the painting has them */
+function painted(c, W, H, rnd) {
+  c.save(); c.strokeStyle = leaf(c); c.lineCap = 'round'; c.lineJoin = 'round';
+  const s = Math.min(W, H);
+  [[0, 0, .75], [W, 0, 2.4], [0, H, -.75], [W, H, 3.9]].forEach(k => { for (let i = 0; i < 2; i++) crack(c, k[0], k[1], k[2] + (rnd() - .5) * .9, s * (.09 + rnd() * .08), 2.4 + rnd() * 1.4, rnd, 0); });
+  for (let i = 0; i < 3; i++) { const side = rnd() < .5, x = side ? (rnd() < .5 ? 0 : W) : rnd() * W, y = side ? rnd() * H : (rnd() < .5 ? 0 : H); crack(c, x, y, Math.atan2(H / 2 - y, W / 2 - x) + (rnd() - .5), s * (.05 + rnd() * .05), 1.8, rnd, 1); }
+  c.fillStyle = leaf(c);
+  for (let i = 0, n = W * H / 60000; i < n; i++) { c.globalAlpha = .45 + rnd() * .5; fleck(c, rnd() * W, rnd() * H, .8 + rnd() * 2.6, rnd); }
+  [[24, 24], [W - 24, 24], [24, H - 24], [W - 24, H - 24]].forEach(k => { for (let i = 0; i < 6; i++) { c.globalAlpha = .6 + rnd() * .4; fleck(c, k[0] + (rnd() - .5) * 60, k[1] + (rnd() - .5) * 60, 1.5 + rnd() * 5, rnd); } });
+  c.restore();
 }
 
 /* ---------- dates in the panel ---------- */
@@ -977,7 +962,7 @@ function fillBdays() {
     let next = new Date(today.getFullYear(), q.m - 1, q.d); if (next < today) next = new Date(today.getFullYear() + 1, q.m - 1, q.d);
     return { id, p, q, days: Math.round((next - today) / 864e5), age: q.y ? next.getFullYear() - q.y : 0 };
   }).filter(Boolean).sort((a, b) => a.days - b.days);
-  rows.forEach(r => { const li = rowButton(label(r.p) + (r.age > 0 ? ', turning ' + r.age : ''), LNG.day(r.q, MON) + (LNG.zodiac(r.q.m, r.q.d) ? ' ' + LNG.zodiac(r.q.m, r.q.d).sym : '') + (r.days ? ', in ' + r.days + (r.days === 1 ? ' day' : ' days') : ', today'), () => openPanel(r.id)); li.dataset.id = r.id; box.appendChild(li); });
+  rows.forEach(r => { const li = rowButton(label(r.p) + (r.age > 0 ? ', turning ' + r.age : ''), LNG.day(r.q, MON) + (r.days ? ', in ' + r.days + (r.days === 1 ? ' day' : ' days') : ', today'), () => openPanel(r.id)); li.dataset.id = r.id; box.appendChild(li); });
   $('bday-tip').textContent = rows.length ? 'Soonest first.' : 'No birthdays yet. Open a person and fill in the month and day they were born.';
 }
 function fillTime() {
@@ -1578,6 +1563,7 @@ window.FT = {
   get editing() { return editing; },
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,
+  paint: { get art() { return ART; }, leaf: c => leaf(c), brush, brushFrame, crack, fleck, mulberry },
   showDate, dp, newId, fileName, albumList: id => be.list(albumPath(id)), okPhoto, MON, FD, FS
 };
 LNG.onChange(() => { if (!be) return; if (selected) fillPanel(); if (!$('status').classList.contains('err')) status(hint()); drawGate(); renderSoon(); hook('lang'); });
