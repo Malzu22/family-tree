@@ -12,11 +12,19 @@ function graph(tree) {
   const P = tree.people, par = {}, sp = {}, sex = {};
   const ids = Object.keys(P).filter(id => !P[id].pet);
   ids.forEach(id => { const q = P[id].partner; if (q && P[q]) { sp[id] = q; sp[q] = id; } });
+  /* a second husband or wife is that person's spouse too */
+  ids.forEach(id => { const q = P[id].partner2; if (q && P[q] && !P[id].isPartner) sp[q] = id; });
   const pair = id => [id].concat(sp[id] ? [sp[id]] : []);
-  ids.forEach(id => (P[id].kids || []).forEach(k => { if (P[k]) par[k] = pair(id); }));
+  /* a child marked "half" belongs to the parent and their second husband or wife */
+  const pairOf = (id, k) => P[k] && P[k].half && P[id].partner2 && P[P[id].partner2] ? [id, P[id].partner2] : pair(id);
+  ids.forEach(id => (P[id].kids || []).forEach(k => { if (P[k]) par[k] = pairOf(id, k); }));
   ids.forEach(id => { const u = P[id].up; if (u && P[u]) par[id] = pair(u); });
-  /* brothers and sisters shown beside someone share that person's parents, named or not */
-  ids.forEach(id => { const s = (P[id].sibs || []).filter(k => P[k]); if (!s.length) return; if (!par[id]) par[id] = ['~' + id]; s.forEach(k => { if (!par[k]) par[k] = par[id]; }); });
+  /* brothers and sisters shown beside someone share that person's parents, named or not; a half one shares only one */
+  ids.forEach(id => {
+    const s = (P[id].sibs || []).filter(k => P[k]); if (!s.length) return; if (!par[id]) par[id] = ['~' + id];
+    const u = P[id].up;
+    s.forEach(k => { if (!par[k]) par[k] = P[k].half && u && P[u] ? pairOf(u, k) : par[id]; });
+  });
   ids.forEach(id => {
     const p = P[id], r = String(p.role || '').replace(/-/g, ' ');
     sex[id] = p.g === 'm' || p.g === 'f' ? p.g : (MALE.test(r) && !FEMALE.test(r)) ? 'm' : (FEMALE.test(r) && !MALE.test(r)) ? 'f' : '';
@@ -90,8 +98,17 @@ function relate(g, a, b) {
   /* a family friend is close like family, but the tree does not make them a relative */
   if (g.P[a].friend || g.P[b].friend) return { path: [a, b], sex: s, en: 'family friend', arLabel: pick(s, 'صديق العائلة', 'صديقة العائلة', 'صديق العائلة'), arOf: pick(s, 'صديق', 'صديقة', 'صديق'), arGen: pick(s, 'صديق', 'صديقة', 'صديق') };
   let r = blood(g, a, b);
+  if (r && r.da === 1 && r.db === 1) {
+    /* brothers or sisters through only one parent */
+    const pa = (g.par[a] || []).filter(x => x[0] !== '~'), pb = (g.par[b] || []).filter(x => x[0] !== '~'), both = pa.filter(x => pb.includes(x));
+    if (pa.length === 2 && pb.length === 2 && both.length === 1) {
+      const by = g.sex[both[0]] === 'f' ? 'لأم' : 'لأب';
+      return Object.assign({}, r, { en: pick(s, 'half-brother', 'half-sister', 'half-brother or half-sister'),
+        arLabel: pick(s, 'أخ ' + by, 'أخت ' + by, 'أخ أو أخت ' + by), arOf: pick(s, 'الأخ ' + by + ' لـ', 'الأخت ' + by + ' لـ', 'الأخ أو الأخت ' + by + ' لـ'), arGen: pick(s, 'أخ ' + by, 'أخت ' + by, 'أخ ' + by) });
+    }
+  }
   if (r) return r;
-  if (sa === b) return Object.assign({ path: [a, b], sex: s }, spouse(s));
+  if (sa === b || sb === a) return Object.assign({ path: [a, b], sex: s }, spouse(s));
   if (sa && (r = blood(g, sa, b))) {
     const mate = spouse(g.sex[sa] || ''), base = r.en.replace(/ \(.*\)$/, '');
     const en = r.da === 1 && r.db === 0 ? pick(s, 'father-in-law', 'mother-in-law', 'parent-in-law') : r.da === 1 && r.db === 1 ? pick(s, 'brother-in-law', 'sister-in-law', 'brother- or sister-in-law') : mate.en + '’s ' + base;

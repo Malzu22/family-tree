@@ -242,7 +242,7 @@ function openStories(id) {
 /* ---------- family news ---------- */
 const SEEN = 'family-tree-news-seen';
 const seenAt = () => { try { return +localStorage.getItem(SEEN) || 0; } catch (e) { return 0; } };
-function unread() { if (!FT.isIn()) return 0; const t = seenAt(), mine = FT.me.uid; return listAll('posts').concat(listAll('comments')).filter(x => x.uid !== mine && x.at > t).length; }
+function unread() { if (!FT.isIn()) return 0; const t = seenAt(), mine = FT.me.uid; return listAll('posts').concat(listAll('comments')).filter(x => !x.kind && x.uid !== mine && x.at > t).length; }
 const post = { photo: '', photoRef: null };
 function openNews() {
   try { localStorage.setItem(SEEN, String(Date.now())); } catch (e) {}
@@ -258,7 +258,7 @@ function openNews() {
         try { say(P('Saving…', 'جارٍ الحفظ…')); const item = { id: FT.newId(), text: t.slice(0, 1500), at: Date.now() }; if (post.photo) item.photo = await putMedia('photo', post.photo); await addMine('posts', item, 100); post.photo = ''; text.value = ''; say(P('Posted.', 'تم النشر.')); }
         catch (e) { failed(e); }
       }, 'gilt')));
-    const posts = listAll('posts').sort((a, b) => b.at - a.at).slice(0, 60), cmts = listAll('comments');
+    const posts = listAll('posts').filter(x => !x.kind).sort((a, b) => b.at - a.at).slice(0, 60), cmts = listAll('comments').filter(x => !x.kind);
     if (!posts.length) box.append(el('p', { class: 'muted', text: P('No news yet. Share the first one.', 'لا توجد أخبار بعد. شارك أول خبر.') }));
     posts.forEach(n => {
       const c = el('div', { class: 'card' }, el('div', { class: 'who' }, el('b', { keep: true, text: who(n.uid) }), el('span', { class: 'muted', text: when(n.at) })));
@@ -470,6 +470,11 @@ function menu() {
   if (s) row('x-sug', P('Suggested changes', 'تعديلات مقترحة'), openSuggestions, s);
   if (inn) row('x-news', P('Family news', 'أخبار العائلة'), openNews, unread());
   if (inn) row('x-rec', P('Family recipes', 'أطباق العائلة'), openRecipes);
+  const X3 = window.FTX3;
+  if (X3 && inn) row('x-events', P('Family events', 'مناسبات العائلة'), X3.openEvents, X3.eventsWaiting());
+  if (X3) row('x-otd', P('On this day', 'في مثل هذا اليوم'), X3.openOnThisDay, X3.onThisDay().today.length);
+  if (X3) row('x-heritage', P('Where we come from', 'من أين أتينا'), X3.openHeritage);
+  if (X3) row('x-quiz', P('Who is this? A game for the kids', 'مَن هذا؟ لعبة للأطفال'), X3.openQuiz);
   row('x-rel', P('How are we related?', 'ما صلة القرابة بيننا؟'), () => openRelated());
   row('x-jr', P('Family journeys on the map', 'رحلات العائلة على الخريطة'), () => window.FTX.openJourneys());
   row('x-show', P('Slideshow for gatherings', 'عرض الصور في المناسبات'), () => window.FTX.slideshow());
@@ -477,7 +482,7 @@ function menu() {
   box.append(el('button', { class: 'rowb', id: 'x-lang', type: 'button', 'data-lang-switch': true, lang: LNG.ar ? 'en' : 'ar', text: LNG.ar ? 'English' : 'عربي' }));
 }
 function decorate() {
-  const more = $('more'); let b = more.querySelector('.badge'); const n = FT.tree ? unread() + pending().length : 0;
+  const more = $('more'); let b = more.querySelector('.badge'); const n = FT.tree ? unread() + pending().length + (window.FTX3 ? window.FTX3.eventsWaiting() : 0) : 0;
   if (n && !b) { b = el('span', { class: 'badge' }); more.append(b); }
   if (b) { if (n) b.textContent = String(n); else b.remove(); }
 }
@@ -531,7 +536,8 @@ function titleExtras() {
   inp.disabled = !FT.canShape();
 }
 
-window.FTX = { el, btn, field, opt, P, show, say, repaint, people, who, when, dlg, onClose: null, openRelated, openStories, listAll, openSuggest, openInvite, openPhotoSuggest };
+window.FTX = { el, btn, field, opt, P, show, say, repaint, people, who, when, dlg, onClose: null, openRelated, openStories, listAll, openSuggest, openInvite, openPhotoSuggest,
+  addMine, dropItem, write, arr, putMedia, getMedia, dropMedia, picture, photoPicker, allowed, needMember, adminOnly, clip, failed, mayRemove, IMG };
 FT.on('panel', id => { if (id === '#more') menu(); else if (id === '#title') titleExtras(); personExtras(id); showSign(); });
 FT.on('ui', () => { followInvite(); decorate(); tidySuggestions(); if ($('g-more') && !$('g-more').hidden) menu(); repaint(); });
 FT.on('lang', () => { stopsFor = null; if (FT.selected) FT.fillPanel(); repaint(); });

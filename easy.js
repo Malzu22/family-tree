@@ -123,7 +123,8 @@ find.before(quickB);
 /* the small gold buttons that open right above the person tapped in edit mode */
 const QUICK = {
   sibling: ['Brother or sister', 'أخ أو أخت'], child: ['Son or daughter', 'ابن أو ابنة'], spouse: ['Husband or wife', 'زوج أو زوجة'],
-  parents: ['Parents', 'الوالدان'], pet: ['Pet', 'حيوان أليف'], friend: ['Friend', 'صديق']
+  parents: ['Parents', 'الوالدان'], pet: ['Pet', 'حيوان أليف'], friend: ['Friend', 'صديق'],
+  halfsib: ['Half brother or sister', 'أخ أو أخت غير شقيق'], spouse2: ['Another husband or wife', 'زوج أو زوجة أخرى'], child2: ['Child with', 'ابن أو ابنة من']
 };
 const qp = el('div', { class: 'qpop', id: 'qpop', role: 'menu' }); qp.hidden = true; document.body.append(qp);
 function closeQuick() { if (qp.hidden) return; qp.hidden = true; qp.textContent = ''; delete qp.dataset.id; }
@@ -143,7 +144,8 @@ FT.quickTap = id => {
   if (FT.selected) FT.closePanel();
   qp.textContent = ''; qp.dataset.id = id;
   const chip = (text, fn, cls) => el('button', { class: 'qchip' + (cls ? ' ' + cls : ''), type: 'button', role: 'menuitem', text, onclick: () => { closeQuick(); fn(); } });
-  FT.addKinds(id).forEach(k => qp.append(chip(P(QUICK[k][0], QUICK[k][1]), () => FT.addPerson(k, id), 'add')));
+  const m2 = p.partner2 && FT.tree.people[p.partner2], n2 = m2 ? ((LNG.ar ? m2.ar.trim() || m2.name.trim() : m2.name.trim()).split(/\s+/)[0] || FT.label(m2)) : '';
+  FT.addKinds(id).forEach(k => qp.append(chip(P(QUICK[k][0], QUICK[k][1]) + (k === 'child2' ? ' ' + n2 : ''), () => FT.addPerson(k, id), 'add')));
   if (!FT.viewAll() && p.isPartner && !p.pet && !FT.treeList().some(t => t.anchor === id)) qp.append(chip(P('Their family tree', 'شجرة عائلته'), () => FT.startTree(id), 'tree'));
   if (FT.canEdit(id)) qp.append(chip(P('Edit', 'تعديل'), () => { FT.openPanel(id); FT.edit(); }, 'edit'));
   qp.hidden = false; placeQuick();
@@ -222,7 +224,7 @@ function menuRows() {
   add.hidden = !FT.canShape(); box.insertBefore(add, $('x-help').nextSibling);
 }
 
-LNG.add({ 'Edit mode: tap a person to add family next to them.': 'وضع التعديل: اضغط على أي شخص لإضافة أقاربه بجانبه.',
+LNG.add({ 'Add a QR code that opens the live tree': 'إضافة رمز QR يفتح الشجرة على الموقع', 'Edit mode: tap a person to add family next to them.': 'وضع التعديل: اضغط على أي شخص لإضافة أقاربه بجانبه.',
   'Add family friend': 'إضافة صديق للعائلة', 'Add pet': 'إضافة حيوان أليف', 'Pet': 'حيوان أليف', 'Family friend': 'صديق العائلة',
   'Father-in-law': 'والد الزوج / الزوجة', 'Mother-in-law': 'والدة الزوج / الزوجة', 'The whole family': 'العائلة كلها', 'Removed': 'تم الحذف',
   'New family trees need the updated database rules first.': 'الأشجار الجديدة تحتاج إلى تحديث قواعد قاعدة البيانات أولًا.', 'New family trees are not ready yet.': 'الأشجار الجديدة ليست جاهزة بعد.',
@@ -232,6 +234,9 @@ LNG.add({ 'Edit mode: tap a person to add family next to them.': 'وضع الت�
   'Suggest a photo': 'اقترح صورة', 'Change their own profile': 'تعديل ملفهم', 'Fix other people’s profiles, unless locked': 'تصحيح ملفات الآخرين ما لم تكن مقفلة',
   'Change profile pictures themselves (when off, they send you a photo to approve)': 'تغيير صور الملفات بأنفسهم (عند الإيقاف يرسلون لك صورة لتوافق عليها)',
   'Passed away': 'متوفّى', 'Date they passed away': 'تاريخ الوفاة', 'In loving memory': 'رحمه الله',
+  'Add half brother or sister': 'إضافة أخ أو أخت غير شقيق', 'Add another husband or wife': 'إضافة زوج أو زوجة أخرى', 'Parents': 'الوالدان',
+  'Half brother or sister': 'أخ أو أخت غير شقيق', 'Second wife': 'الزوجة الثانية', 'Second husband': 'الزوج الثاني', 'Second husband or wife': 'الزوج الثاني أو الزوجة الثانية',
+  'Other wife': 'الزوجة الأخرى', 'Other husband': 'الزوج الآخر',
   'Find someone': 'البحث عن شخص', 'Profile': 'الملف الشخصي', 'Tap a picture to see that person.': 'اضغط على أي صورة لرؤية ذلك الشخص.',
   'Show more under each picture: both names, nicknames, birthdays and places': 'إظهار المزيد تحت كل صورة: الاسمان واللقب وتاريخ ومكان الميلاد' });
 

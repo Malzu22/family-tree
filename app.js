@@ -194,7 +194,7 @@ function computeRole() {
 /* ---------- the tree as documents: one for its shape, one per person ---------- */
 function metaOf(t) {
   const links = {}; let featured = null;
-  Object.keys(t.people).forEach(id => { const p = t.people[id]; links[id] = { partner: p.partner, up: p.up, kids: p.kids, sibs: p.sibs }; if (p.featured) featured = id; });
+  Object.keys(t.people).forEach(id => { const p = t.people[id]; links[id] = Object.assign({ partner: p.partner, up: p.up, kids: p.kids, sibs: p.sibs }, p.partner2 ? { partner2: p.partner2 } : {}, p.half ? { half: true } : {}); if (p.featured) featured = id; });
   return Object.assign({ v: 1, title: t.title, titleAr: t.titleAr || '', theme: t.theme, details: t.details, busy: !!t.busy, moments: t.moments, rootId: t.rootId, featured, locked: !!t.locked, links }, t.anchor ? { anchor: t.anchor } : {});
 }
 const profileOf = p => PROFILE.reduce((o, k) => (o[k] = p[k], o), {});
@@ -218,7 +218,7 @@ function mergedMeta() {
   Object.keys(rMetas).filter(k => k !== 'tree' && rMetas[k] && rMetas[k].links).forEach(k => {
     const T2 = rMetas[k], L2 = T2.links, a = T2.anchor, r2 = T2.rootId;
     if (!a || !t.people[a] || !L2[r2] || !(t.people[a].isPartner || a === root)) return;
-    const copy = id => { if (links[id] || !L2[id]) return; const l = L2[id]; links[id] = { partner: l.partner || null, up: null, kids: (l.kids || []).slice(), sibs: [] }; if (l.partner) copy(l.partner); (l.kids || []).forEach(copy); };
+    const copy = id => { if (links[id] || !L2[id]) return; const l = L2[id]; links[id] = { partner: l.partner || null, partner2: l.partner2 || null, half: !!l.half, up: null, kids: (l.kids || []).slice(), sibs: [] }; if (l.partner) copy(l.partner); if (l.partner2) copy(l.partner2); (l.kids || []).forEach(copy); };
     const sibs = (L2[r2].kids || []).filter(x => x !== a && !links[x]);
     sibs.forEach(copy);
     links[a] = links[a] || blankL(); links[a].sibs = (links[a].sibs || []).concat(sibs);
@@ -243,7 +243,7 @@ function overlayHome(links, a) {
   const bl = () => ({ partner: null, up: null, kids: [], sibs: [] });
   links[a] = Object.assign({}, la, { partner: mate, kids });
   if (mate && !links[mate]) { links[mate] = bl(); mirrored.add(mate); }
-  const walk = k => { if (links[k] || !M[k]) return; const q = M[k]; links[k] = { partner: q.partner || null, up: null, kids: (q.kids || []).filter(x => M[x]), sibs: [] }; mirrored.add(k); if (q.partner && !links[q.partner]) { links[q.partner] = bl(); mirrored.add(q.partner); } (q.kids || []).forEach(walk); };
+  const walk = k => { if (links[k] || !M[k]) return; const q = M[k]; links[k] = { partner: q.partner || null, partner2: q.partner2 || null, half: !!q.half, up: null, kids: (q.kids || []).filter(x => M[x]), sibs: [] }; mirrored.add(k); [q.partner, q.partner2].forEach(m => { if (m && !links[m]) { links[m] = bl(); mirrored.add(m); } }); (q.kids || []).forEach(walk); };
   kids.forEach(walk);
   links[a].kids = kids.filter(x => links[x]);
   return links;
@@ -251,7 +251,7 @@ function overlayHome(links, a) {
 function compose() {
   if (!rMeta || !rPeople) return null;
   const links = overlayHome(rMeta.links && typeof rMeta.links === 'object' ? rMeta.links : {}, rMeta.anchor), people = {};
-  Object.keys(links).forEach(id => { const l = links[id] || {}; people[id] = Object.assign({}, rPeople[id] || {}, { partner: l.partner, up: l.up, kids: l.kids, sibs: l.sibs, featured: rMeta.featured === id }); });
+  Object.keys(links).forEach(id => { const l = links[id] || {}; people[id] = Object.assign({}, rPeople[id] || {}, { partner: l.partner, up: l.up, kids: l.kids, sibs: l.sibs, partner2: l.partner2 || null, half: !!l.half, featured: rMeta.featured === id }); });
   return sanitize({ title: rMeta.title, titleAr: rMeta.titleAr, theme: rMeta.theme, details: rMeta.details, busy: rMeta.busy, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, anchor: rMeta.anchor, people });
 }
 function sub(key, want, start) { if (want && !subs[key]) subs[key] = start(); else if (!want && subs[key]) { subs[key](); delete subs[key]; } }
@@ -441,9 +441,10 @@ function startTree(aid) {
   const up = a.up && P[a.up] ? a.up : null, upMate = up && P[up].partner && P[P[up].partner] ? P[up].partner : null;
   const fa = up || newId(), mo = up ? upMate : newId(), carried = (a.sibs || []).filter(x => P[x]);
   const mate = a.isPartner ? primaryOf(aid) : a.partner, kids = (a.isPartner ? (P[mate] ? P[mate].kids : []) : a.kids).slice();
-  const walk = k => { if (links[k] || !P[k]) return; const q = P[k]; links[k] = { partner: q.partner || null, up: null, kids: q.kids.slice(), sibs: [] }; if (q.partner) links[q.partner] = links[q.partner] || bl(); q.kids.forEach(walk); };
+  const walk = k => { if (links[k] || !P[k]) return; const q = P[k]; links[k] = { partner: q.partner || null, partner2: q.partner2 || null, half: !!q.half, up: null, kids: q.kids.slice(), sibs: [] }; [q.partner, q.partner2].forEach(m => { if (m) links[m] = links[m] || bl(); }); q.kids.forEach(walk); };
   links[fa] = { partner: mo || null, up: null, kids: [aid].concat(carried), sibs: [] }; if (mo) links[mo] = bl();
-  links[aid] = { partner: mate || null, up: null, kids, sibs: [] }; if (mate) links[mate] = bl();
+  const mate2 = !a.isPartner && a.partner2 && P[a.partner2] ? a.partner2 : null;
+  links[aid] = { partner: mate || null, partner2: mate2, up: null, kids, sibs: [] }; if (mate) links[mate] = bl(); if (mate2) links[mate2] = bl();
   kids.forEach(walk); carried.forEach(walk);
   const rest = t => { const w = String(t || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? w.slice(1).join(' ') : w[0] || ''; };
   const first = (a.name.trim().split(/\s+/)[0] || label(a)), star = findKey(q => q.featured), starMate = star && P[star].partner;
@@ -621,19 +622,19 @@ function memorial(p) {
 const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s !== '0000-00-00' ? s : '';
 const dp = s => okDate(s) ? { y: +s.slice(0, 4), m: clamp(+s.slice(5, 7), 0, 12), d: clamp(+s.slice(8, 10), 0, 31) } : { y: 0, m: 0, d: 0 };
 const showDate = s => { const q = dp(s); if (LNG.ar) return LNG.date(q); const md = q.m ? MON[q.m - 1] + (q.d ? ' ' + q.d : '') : ''; return md + (q.y ? (md ? (q.d ? ', ' : ' ') : '') + q.y : ''); };
-const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [], friend: false, dead: false, died: '' }, extra);
+const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, partner2: null, half: false, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [], friend: false, dead: false, died: '' }, extra);
 const newId = () => 'p' + Math.random().toString(36).slice(2, 10);
 const label = p => (LNG.ar && p.ar.trim()) || p.name.trim() || p.role.trim() || 'this person';
 const findKey = fn => Object.keys(tree.people).find(k => fn(tree.people[k])) || null;
 const parentOf = id => findKey(p => p.kids.includes(id));
-const primaryOf = id => findKey(p => p.partner === id);
+const primaryOf = id => findKey(p => p.partner === id || p.partner2 === id);
 const sibOwner = id => findKey(p => p.sibs.includes(id));
 const downOf = id => findKey(p => p.up === id);
 const isPerson = id => !!(id && id[0] !== '#' && tree && tree.people[id]);
 function kindOf(id) {
   const p = tree.people[id];
   if (id === tree.rootId) return 'root';
-  if (p.isPartner) { const o = primaryOf(id); return o === tree.rootId ? 'rootPartner' : o && downOf(o) ? 'upPartner' : 'partner'; }
+  if (p.isPartner) { const o = primaryOf(id); if (o && tree.people[o].partner2 === id) return 'partner2'; return o === tree.rootId ? 'rootPartner' : o && downOf(o) ? 'upPartner' : 'partner'; }
   return downOf(id) ? 'up' : sibOwner(id) ? 'sib' : 'kid';
 }
 /* what a new child of this person is to the main person */
@@ -659,6 +660,7 @@ function sanitize(d) {
       born: okDate(p.born), place: str(p.place, 50), city: str(p.city, 50), note: str(p.note, 240), wed: okDate(p.wed),
       featured: !!p.featured, pet: !!p.pet, isPartner: false,
       partner: typeof p.partner === 'string' ? p.partner : null, up: typeof p.up === 'string' ? p.up : null,
+      partner2: typeof p.partner2 === 'string' ? p.partner2 : null, half: !!p.half,
       kids: ids(p.kids), sibs: ids(p.sibs), fx: num(p.fx, .5, 0, 1), fy: num(p.fy, .3, 0, 1), z: num(p.z, 1, 1, 3),
       photoAt: num(p.photoAt, 0, 0, 9e15), owner: typeof p.owner === 'string' && p.owner ? p.owner.slice(0, 128) : null, selfLock: !!p.selfLock, adminLock: !!p.adminLock,
       g: p.g === 'm' || p.g === 'f' ? p.g : '', friend: !!p.friend, died: okDate(p.died), dead: !!p.dead || !!okDate(p.died),
@@ -674,12 +676,16 @@ function sanitize(d) {
     if (!p || keep[id]) return false;
     keep[id] = p;
     p.featured = p.featured && !star; if (p.featured) star = true;
-    const isP = kind === 'partner' || kind === 'rootPartner' || kind === 'upPartner', isUp = kind === 'up' || kind === 'upPartner';
+    const isP = kind === 'partner' || kind === 'rootPartner' || kind === 'upPartner' || kind === 'partner2', isUp = kind === 'up' || kind === 'upPartner';
     p.isPartner = isP;
-    if (isP) p.partner = null;
-    else if (p.partner && !visit(p.partner, kind === 'root' ? 'rootPartner' : kind === 'up' ? 'upPartner' : 'partner')) p.partner = null;
+    if (isP) { p.partner = null; p.partner2 = null; }
+    else {
+      if (!p.partner && p.partner2) { p.partner = p.partner2; p.partner2 = null; }
+      if (p.partner && !visit(p.partner, kind === 'root' ? 'rootPartner' : kind === 'up' ? 'upPartner' : 'partner')) p.partner = null;
+      if (p.partner2 && (!p.partner || p.partner2 === p.partner || !visit(p.partner2, 'partner2'))) p.partner2 = null;
+    }
     if (!isUp && (kind === 'root' || kind === 'rootPartner') && p.up && visit(p.up, 'up')) { /* kept */ } else p.up = null;
-    p.sibs = !isUp && (kind === 'root' || isP) ? p.sibs.filter(s => visit(s, 'sib')) : [];
+    p.sibs = !isUp && kind !== 'partner2' && (kind === 'root' || isP) ? p.sibs.filter(s => visit(s, 'sib')) : [];
     p.kids = !isUp && !isP ? p.kids.filter(k => visit(k, 'kid')) : [];
     return true;
   };
@@ -770,22 +776,29 @@ function layout() {
   kinG = null;
   const P = tree.people, rowH = [], seen = new Set(), cores = [], members = [], groups = [];
   const ok = id => P[id] && !seen.has(id);
-  const unit = id => {
+  const unit = (id, flip) => {
     seen.add(id);
     const ms = [measure(id)], p = P[id];
     if (p.partner && ok(p.partner)) { seen.add(p.partner); ms.push(measure(p.partner)); }
+    if (ms[1] && p.partner2 && ok(p.partner2)) { seen.add(p.partner2); ms.push(measure(p.partner2)); }
+    /* the order on the page: second spouse, the person, first spouse (mirrored on the right-hand side of the tree) */
+    const order = ms[2] ? (flip ? [ms[1], ms[0], ms[2]] : [ms[2], ms[0], ms[1]]) : ms;
     const top = Math.max(...ms.map(m => m.ph)); let x = 0;
-    ms.forEach((m, i) => { m.dx = x; m.dy = (top - m.ph) / 2; x += m.w + (i < ms.length - 1 ? CG : 0); });
+    order.forEach((m, i) => { m.dx = x; m.dy = (top - m.ph) / 2; x += m.w + (i < order.length - 1 ? CG : 0); });
     return { id, members: ms, unitW: x, unitH: Math.max(...ms.map(m => m.dy + m.h)), kids: [] };
   };
   const span = list => list.reduce((s, k) => s + k.subW, 0) + SG * Math.max(0, list.length - 1);
   const block = (id, depth) => {
     const c = unit(id); c.depth = depth; rowH[depth] = Math.max(rowH[depth] || 0, c.unitH);
-    P[id].kids.forEach(k => { if (ok(k)) c.kids.push(block(k, depth + 1)); });
+    /* children of the second marriage stand on that side */
+    const two = !!c.members[2], kidsIn = two ? P[id].kids.filter(k => P[k] && P[k].half).concat(P[id].kids.filter(k => !(P[k] && P[k].half))) : P[id].kids;
+    kidsIn.forEach(k => { if (ok(k)) c.kids.push(block(k, depth + 1)); });
     c.kidsW = span(c.kids); c.subW = Math.max(c.unitW, c.kidsW);
     const left = [], right = [], q = c.members[1], uo = (c.subW - c.unitW) / 2;
-    P[id].sibs.forEach(s => { if (ok(s)) left.push(block(s, depth)); });
-    if (q) P[q.id].sibs.forEach(s => { if (ok(s)) right.push(block(s, depth)); });
+    /* half brothers and sisters go furthest out, under the parent's other marriage */
+    const halfFirst = l => l.filter(s => P[s] && P[s].half).concat(l.filter(s => !(P[s] && P[s].half)));
+    halfFirst(P[id].sibs).forEach(s => { if (ok(s)) left.push(block(s, depth)); });
+    if (q) halfFirst(P[q.id].sibs).reverse().forEach(s => { if (ok(s)) right.push(block(s, depth)); });
     /* a relative with nobody below them ("flat") sits right beside the couple; one with children stays clear of the rows below */
     let top = uo, low = 0;
     for (let i = left.length - 1; i >= 0; i--) { const s = left[i]; s.off = (s.flat ? top : Math.min(top, low)) - SG - s.subW; top = s.off; if (!s.flat) low = s.off; }
@@ -796,7 +809,7 @@ function layout() {
     return { core: c, left, right, sibs, depth, coreOff: -lo, subW: hi - lo, flat: !c.kids.length && sibs.every(s => s.flat) };
   };
   const root = block(tree.rootId, 0), ups = [];
-  root.core.members.forEach(m => { const g = P[m.id].up; if (g && ok(g)) { const u = unit(g); u.below = m.id; ups.push(u); } });
+  root.core.members.forEach((m, i) => { const g = P[m.id].up; if (g && ok(g)) { const u = unit(g, i === 1); u.below = m.id; ups.push(u); } });
   const upH = ups.length ? Math.max(...ups.map(u => u.unitH)) : 0, y0 = PADT + TITLE_H;
   const rowY = []; let y = y0 + (upH ? upH + VG : 0);
   rowH.forEach((h, d) => { rowY[d] = y; y += h + VG; });
@@ -869,9 +882,19 @@ function layout() {
     const span = drops(xs, tops, by, ax);
     if (kids.length >= 4 && span.hi - ax > 120) sprout(ax + (span.hi - ax) * .58, by - 1, -1.05, 12);
   };
-  cores.forEach(u => link(u.members[0], u.members[1], rowY[u.depth] + rowH[u.depth], u.kids.map(k => k.core.members[0])));
+  cores.forEach(u => {
+    const kids = u.kids.map(k => k.core.members[0]), m2 = u.members[2], bottom = rowY[u.depth] + rowH[u.depth];
+    if (!m2) { link(u.members[0], u.members[1], bottom, kids); return; }
+    link(u.members[0], u.members[1], bottom, kids.filter(k => !P[k.id].half));
+    link(u.members[0], m2, bottom, kids.filter(k => P[k.id].half));
+  });
   groups.forEach(g => {
-    if (g.up) { link(g.up.members[0], g.up.members[1], y0 + upH, g.ms); return; }
+    if (g.up) {
+      const m2 = g.up.members[2], half = m2 ? g.ms.filter(m => P[m.id].half) : [];
+      link(g.up.members[0], g.up.members[1], y0 + upH, g.ms.filter(m => !half.includes(m)));
+      if (m2) link(g.up.members[0], m2, y0 + upH, half);
+      return;
+    }
     if (g.ms.length < 2) return;
     /* brothers and sisters with no parents shown: a rounded arch over their frames.
        Below the top row a parents' bar already runs at the usual height, so an in-law's arch sits lower */
@@ -1247,17 +1270,46 @@ function download(blob, name) {
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+/* the poster can carry a QR code that opens the live tree; a band is added under the family for it */
+const QR_KEY = 'family-tree-qr', QR_BAND = 200;
+const qrWanted = () => { try { return localStorage.getItem(QR_KEY) !== 'off'; } catch (e) { return true; } };
+const siteLink = () => location.origin + location.pathname.replace(/index\.html$/, '');
+function drawQr(c, W, top) {
+  if (typeof window.qrcode !== 'function') return;
+  const q = window.qrcode(0, 'M'); q.addData(siteLink()); q.make();
+  const n = q.getModuleCount(), size = 150, cell = size / (n + 4), x0 = W - PADX - size - 34, y0 = top + (QR_BAND - size) / 2 - 18;
+  /* a cream card edged in gold leaf, dark squares on it so every phone camera can read it */
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 16; c.fillStyle = '#efe2bf'; c.fillRect(x0, y0, size, size); c.shadowBlur = 0; c.shadowColor = 'transparent';
+  c.fillStyle = '#16110b';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) c.fillRect(x0 + (k + 2) * cell, y0 + (r + 2) * cell, cell + .35, cell + .35);
+  c.strokeStyle = leaf(c); c.lineWidth = 5; c.strokeRect(x0 - 4, y0 - 4, size + 8, size + 8);
+  c.textAlign = LNG.ar ? 'left' : 'right'; c.textBaseline = 'middle'; c.direction = LNG.ar ? 'rtl' : 'ltr';
+  const tx = x0 - 26;
+  font(c, 600, 26, FS); c.fillStyle = leaf(c);
+  c.textAlign = 'right'; c.direction = 'ltr';
+  c.fillText(LNG.ar ? 'امسح الرمز لفتح شجرة العائلة' : 'Scan to open the family tree', tx, y0 + size / 2 - 22);
+  font(c, 500, 18, FS); c.fillStyle = T.role || '#d9b25f';
+  c.fillText(siteLink().replace(/^https?:\/\//, '').replace(/\/$/, ''), tx, y0 + size / 2 + 14);
+  c.restore();
+}
+let lastPrint = false;
 function savePicture(print) {
   if (!L) return;
+  lastPrint = !!print;
+  const withQr = qrWanted() && typeof window.qrcode === 'function', H0 = L.H, extra = withQr ? QR_BAND : 0;
+  L.H = H0 + extra;
   const k = Math.min(print ? 4.5 : 2, Math.sqrt((print ? 16.5e6 : 12e6) / (L.W * L.H))), c = document.createElement('canvas');
   c.width = Math.round(L.W * k); c.height = Math.round(L.H * k);
-  const x = c.getContext('2d'); x.setTransform(c.width / L.W, 0, 0, c.height / L.H, 0, 0); scene(x);
+  const x = c.getContext('2d'); x.setTransform(c.width / L.W, 0, 0, c.height / L.H, 0, 0);
+  try { scene(x); if (withQr) drawQr(x, L.W, H0 - PADB + 30); } finally { L.H = H0; }
   status('Making the picture…', false, true);
   c.toBlob(blob => {
     if (!blob) { status('The picture could not be made. Try again.', true); return; }
     if (shotUrl) URL.revokeObjectURL(shotUrl);
     shotUrl = URL.createObjectURL(blob);
     $('shot-img').src = shotUrl; $('shot-dl').href = shotUrl; $('shot-dl').download = fileName() + (print ? ' for print.jpg' : '.png');
+    $('shot-qr').checked = qrWanted();
     status(print ? 'Print picture ready, ' + c.width + ' by ' + c.height + ' pixels' : hint()); $('shot').showModal();
   }, print ? 'image/jpeg' : 'image/png', .95);
 }
@@ -1344,6 +1396,17 @@ function fillPerson() {
   $('add-spouse').hidden = p.isPartner || !!p.partner;
   $('add-child').hidden = $('add-sibling').hidden = $('add-friend').hidden = $('add-pet').hidden = upish;
   if (p.pet) $('add-child').hidden = $('add-pet').hidden = $('add-spouse').hidden = true;
+  /* another husband or wife, half brothers and sisters, children of the second marriage */
+  const kinds = addKinds(id), m2 = p.partner2 && tree.people[p.partner2];
+  if (!kinds.includes('sibling')) $('add-sibling').hidden = true;
+  $('add-spouse2').hidden = !kinds.includes('spouse2'); $('add-halfsib').hidden = !kinds.includes('halfsib'); $('add-child2').hidden = !kinds.includes('child2');
+  if (m2) { const n = (LNG.ar ? m2.ar.trim() || m2.name.trim() : m2.name.trim()).split(/\s+/)[0] || label(m2); $('add-child2').textContent = LNG.ar ? 'إضافة ابن أو ابنة من ' + n : 'Add child with ' + n; }
+  const ch = parentsChoice(id); $('of-row').hidden = !ch;
+  if (ch) {
+    const sel = $('f-of'), P = tree.people, two = (x, y) => label(P[x]) + (LNG.ar ? ' و' : ' and ') + label(P[y]);
+    sel.textContent = ''; [['1', two(ch.a, ch.b1)], ['2', two(ch.a, ch.b2)]].forEach(o => { const e = document.createElement('option'); e.value = o[0]; e.textContent = o[1]; sel.appendChild(e); });
+    sel.value = p.half ? '2' : '1'; sel.disabled = !shape;
+  }
   const home = mirrorOn && mirrored.has(id), anchor = mirrorOn && tree.anchor === id, mainT = rMetas && rMetas.tree, an = tree.anchor && tree.people[tree.anchor];
   if (anchor) $('add-child').hidden = $('add-pet').hidden = $('add-spouse').hidden = true;
   if (home) ['add-spouse', 'add-child', 'add-sibling', 'add-friend', 'add-pet', 'add-parents', 'move-left', 'move-right'].forEach(k => { $(k).hidden = true; });
@@ -1457,16 +1520,27 @@ function closePanel() {
   if (selected === '#admin' && codeDraft) { saveCode(); codeDraft = false; }
   selected = null; panel.hidden = true; renderSoon(); hook('panel', null);
 }
+/* whose child someone is, when one of their parents married twice */
+function parentsChoice(id) {
+  const P = tree.people, k = kindOf(id); let a = null;
+  if (k === 'kid') a = parentOf(id);
+  else if (k === 'sib') { const o = sibOwner(id), ko = o && kindOf(o); if ((ko === 'root' || ko === 'rootPartner') && P[o].up) a = P[o].up; }
+  if (!a || !P[a] || !P[a].partner || !P[a].partner2 || !P[P[a].partner] || !P[P[a].partner2]) return null;
+  return { a, b1: P[a].partner, b2: P[a].partner2 };
+}
 function addKinds(id) {
   const p = tree && tree.people[id]; if (!p || !canShape()) return [];
   if (mirrorOn && mirrored.has(id)) return [];
   const kind = kindOf(id), upish = kind === 'up' || kind === 'upPartner', anchor = mirrorOn && tree.anchor === id, out = [];
-  if (!upish) out.push('sibling');
+  if (!upish && kind !== 'partner2') out.push('sibling');
+  if ((kind === 'root' || kind === 'rootPartner') && p.up && tree.people[p.up]) out.push('halfsib');
   if (!upish && !p.pet && !anchor) out.push('child');
   if (!p.isPartner && !p.partner && !p.pet && !anchor) out.push('spouse');
   if ((kind === 'root' || kind === 'rootPartner') && !p.up) out.push('parents');
+  if (!p.isPartner && p.partner && !p.partner2 && !p.pet && !anchor) out.push('spouse2');
+  if (!p.isPartner && p.partner2 && !upish && !anchor) out.push('child2');
   if (!upish && !p.pet && !anchor) out.push('pet');
-  if (!upish && !p.pet) out.push('friend');
+  if (!upish && !p.pet && kind !== 'partner2') out.push('friend');
   return out;
 }
 /* edit mode: tapping a person offers ways to add family straight away, instead of opening their profile */
@@ -1481,14 +1555,22 @@ function addPerson(kind, target) {
   change(() => {
     const P = tree.people;
     if (kind === 'spouse') { P[id] = blank('Spouse'); p.partner = id; }
-    else if (kind === 'child') { const owner = p.isPartner ? primaryOf(sel) : sel; P[id] = blank(childRole(owner)); P[owner].kids.push(id); }
+    else if (kind === 'spouse2') { P[id] = blank(p.g === 'f' ? 'Second husband' : p.g === 'm' ? 'Second wife' : 'Second husband or wife'); p.partner2 = id; }
+    else if (kind === 'child2') { const owner = p.isPartner ? primaryOf(sel) : sel; P[id] = blank(childRole(owner), { half: true }); P[owner].kids.push(id); }
+    else if (kind === 'halfsib') {
+      /* a brother or sister through only one parent: their other parent is that parent's second husband or wife */
+      const up = P[p.up]; if (!up) return;
+      if (!up.partner2 || !P[up.partner2]) { const o = newId(); P[o] = blank(up.g === 'f' ? 'Other husband' : 'Other wife'); up.partner2 = o; if (!up.partner) { up.partner = o; up.partner2 = null; } }
+      P[id] = blank('Uncle or aunt', { half: true }); p.sibs.push(id);
+    }
+    else if (kind === 'child') { const owner = p.isPartner ? primaryOf(sel) : sel; P[id] = blank(childRole(owner), k === 'partner2' ? { half: true } : {}); P[owner].kids.push(id); }
     else if (kind === 'pet') { const owner = p.isPartner ? primaryOf(sel) : sel; P[id] = blank('Pet', { pet: true }); P[owner].kids.push(id); }
     else if (kind === 'friend' && k === 'kid') { P[id] = blank('Family friend', { friend: true }); const a = P[parentOf(sel)].kids; a.splice(a.indexOf(sel) + 1, 0, id); }
     else if (kind === 'friend' && k === 'sib') { P[id] = blank('Family friend', { friend: true }); const o = sibOwner(sel), a = P[o].sibs; a.splice(a.indexOf(sel) + 1, 0, id); }
     else if (kind === 'friend') { P[id] = blank('Family friend', { friend: true }); p.sibs.push(id); }
     else if (kind === 'parents') { const gm = newId(); P[gm] = blank('Grandmother'); P[id] = blank('Grandfather', { partner: gm }); p.up = id; }
-    else if (k === 'kid') { P[id] = blank('Brother or sister'); const a = P[parentOf(sel)].kids; a.splice(a.indexOf(sel) + 1, 0, id); }
-    else if (k === 'sib') { const o = sibOwner(sel), ko = kindOf(o); P[id] = blank(ko === 'root' || ko === 'rootPartner' ? 'Uncle or aunt' : 'Brother or sister'); const a = P[o].sibs; a.splice(a.indexOf(sel) + 1, 0, id); }
+    else if (k === 'kid') { P[id] = blank('Brother or sister', { half: !!p.half }); const a = P[parentOf(sel)].kids; a.splice(a.indexOf(sel) + 1, 0, id); }
+    else if (k === 'sib') { const o = sibOwner(sel), ko = kindOf(o); P[id] = blank(ko === 'root' || ko === 'rootPartner' ? 'Uncle or aunt' : 'Brother or sister', { half: !!p.half }); const a = P[o].sibs; a.splice(a.indexOf(sel) + 1, 0, id); }
     else { P[id] = blank(top ? 'Uncle or aunt' : 'Brother or sister'); p.sibs.push(id); }
   });
   openPanel(id, true);
@@ -1497,7 +1579,11 @@ function removePerson(id) {
   if (!isPerson(id)) return;
   const k = kindOf(id); if (k === 'root') return;
   const next = JSON.parse(JSON.stringify(tree)), P = next.people;
-  if (P[id].isPartner) { const o = primaryOf(id); if (o) P[o].partner = null; }
+  if (P[id].isPartner) {
+    const o = primaryOf(id);
+    if (o && P[o].partner2 === id) { P[o].partner2 = null; P[o].kids.forEach(x => { if (P[x]) P[x].half = false; }); }
+    else if (o) { P[o].partner = null; P[o].kids.forEach(x => { if (P[x]) P[x].half = false; }); }
+  }
   else if (k === 'up') P[downOf(id)].up = null;
   else if (k === 'sib') { const o = sibOwner(id); P[o].sibs = P[o].sibs.filter(s => s !== id); }
   else { const o = parentOf(id); if (o) P[o].kids = P[o].kids.filter(s => s !== id); }
@@ -1646,6 +1732,10 @@ $('add-child').onclick = () => addPerson('child');
 $('add-sibling').onclick = () => addPerson('sibling');
 $('add-parents').onclick = () => addPerson('parents');
 $('add-friend').onclick = () => addPerson('friend');
+$('add-spouse2').onclick = () => addPerson('spouse2');
+$('add-halfsib').onclick = () => addPerson('halfsib');
+$('add-child2').onclick = () => addPerson('child2');
+$('f-of').addEventListener('change', () => { const id = selected; if (!isPerson(id) || !canShape()) { deny(); return; } const v = $('f-of').value === '2'; change(() => { tree.people[id].half = v; }); });
 $('add-pet').onclick = () => addPerson('pet');
 let relMode = '';
 function relButton() {
@@ -1723,6 +1813,7 @@ $('undo').onclick = () => {
 };
 $('zin').onclick = () => setZoom(1.25); $('zout').onclick = () => setZoom(.8); $('zfit').onclick = () => setZoom(0);
 $('save').onclick = () => savePicture(false);
+$('shot-qr').addEventListener('change', () => { try { localStorage.setItem(QR_KEY, $('shot-qr').checked ? 'on' : 'off'); } catch (e) {} $('shot').close(); savePicture(lastPrint); });
 $('bk-save').onclick = makeBackup;
 $('bk-file').addEventListener('change', e => {
   const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1809,7 +1900,7 @@ window.FT = {
   get selected() { return selected; }, get secret() { return secret; }, get site() { return site; }, get layout() { return L; }, get geo() { return geo; },
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
   isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
-  get editing() { return editing; }, photoOk, setMain, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
+  get editing() { return editing; }, get metas() { return rMetas || {}; }, photoOk, setMain, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
   get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree,
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,

@@ -105,9 +105,11 @@ function today() {
     const a = p.isPartner ? FT.primaryOf(id) : null;
     if (a && !p.dead && !(FT.tree.people[a] && FT.tree.people[a].dead) && w.m === d.getMonth() + 1 && w.d === d.getDate()) ev.push({ kind: 'wedding', id, text: P('Today is the anniversary of ' + FT.label(FT.tree.people[a]) + ' and ' + FT.label(p) + '.', 'اليوم ذكرى زواج ' + FT.label(FT.tree.people[a]) + ' و' + FT.label(p) + '.') });
   });
+  /* family events today and memories from this date, from extras3.js */
+  if (FT.tree && FT.canRead() && hiddenDay !== key && window.FTX3) window.FTX3.todayExtras().forEach(x => ev.push(x));
   const sig = key + LNG.lang + ev.map(e => e.kind + e.id + e.text).join('|');
   if (bar.dataset.sig === sig) return; bar.dataset.sig = sig; bar.textContent = ''; bar.hidden = !ev.length;
-  ev.slice(0, 3).forEach(e => bar.append(el('span', { keep: true, text: e.text }), btn(P('Make a card', 'أنشئ بطاقة'), () => card(e.kind, e.id), 'gilt')));
+  ev.slice(0, 4).forEach(e => bar.append(el('span', { keep: true, text: e.text }), e.act ? btn(e.act, e.fn, 'gilt') : btn(P('Make a card', 'أنشئ بطاقة'), () => card(e.kind, e.id), 'gilt')));
   if (ev.length) bar.append(btn(P('Hide', 'إخفاء'), () => { hiddenDay = key; try { sessionStorage.setItem('ft-today-hidden', key); } catch (e) {} bar.dataset.sig = ''; today(); }));
 }
 function bdayButtons() {
