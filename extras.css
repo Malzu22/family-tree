@@ -82,3 +82,4 @@ html[lang=ar] .show p{font-family:"Amiri",var(--serif)}
 .btn .badge{margin-inline-start:8px}
 #ad-code-note:empty{display:none}
 #ad-code-note.err{color:var(--danger)}
+#ad-code,#g-code{text-transform:uppercase}

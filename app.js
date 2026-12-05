@@ -214,7 +214,12 @@ function refresh() {
   sub('meta', read, () => be.watchDoc('meta/tree', d => { rMeta = d; remoteChanged(); }, () => { delete subs.meta; }));
   sub('people', read, () => be.watchCol('people', o => { rPeople = o; remoteChanged(); }, () => { delete subs.people; }));
   sub('members', isIn(), () => be.watchCol('members', o => { members = o; ui(); }, () => { delete subs.members; }));
-  sub('secret', isAdmin(), () => be.watchDoc('config/secret', d => { secret = d; ui(); }, () => { delete subs.secret; }));
+  sub('secret', isAdmin(), () => be.watchDoc('config/secret', d => {
+    secret = d;
+    /* a code saved before capitals stopped mattering is moved to capitals, so it still works */
+    if (isAdmin() && d && typeof d.code === 'string' && d.code !== d.code.toUpperCase()) be.commit([{ op: 'set', path: 'config/secret', data: Object.assign({}, d, { code: d.code.toUpperCase() }) }]).catch(() => {});
+    ui();
+  }, () => { delete subs.secret; }));
   if (!read && (tree || rMeta !== undefined)) { tree = null; base = null; rMeta = rPeople = undefined; photos = {}; undo = []; $('undo').disabled = true; if (selected) closePanel(); }
   if (isIn()) wantGate = false;
   if (was !== role && role !== 'loading') status(hint());
@@ -1359,7 +1364,7 @@ async function setup() {
   settingUp = false; drawGate();
 }
 function join() {
-  const name = str($('g-yourname').value, 50).trim(), code = str($('g-code').value, 40).trim();
+  const name = str($('g-yourname').value, 50).trim(), code = str($('g-code').value, 40).trim().toUpperCase();
   if (!name) { gateError('Type your name first.'); return; }
   if (code.length < 4) { gateError('Type the family code.'); return; }
   gateError('');
@@ -1516,7 +1521,7 @@ let codeDraft = false;
 function codeNote(text, bad) { const n = $('ad-code-note'); n.textContent = text; n.classList.toggle('err', !!bad); }
 function saveCode() {
   if (!isAdmin()) return;
-  const code = str($('ad-code').value, 40).trim();
+  const code = str($('ad-code').value, 40).trim().toUpperCase();
   if (secret && code === secret.code) { codeDraft = false; codeNote(''); return; }
   if (code.length < 6) { codeNote('Make the family code at least 6 characters. It was not changed.', true); status('Make the family code at least 6 characters.', true); return; }
   codeNote('Saving…');
