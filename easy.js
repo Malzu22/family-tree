@@ -117,8 +117,34 @@ const find = el('button', { class: 'tool', id: 'find-btn', type: 'button', text:
 $('more').before(find);
 const home = el('button', { class: 'tool gilt', id: 'home-tree', type: 'button', onclick: () => FT.showTree('tree') }); home.hidden = true;
 $('undo').before(home);
+/* edit mode: tap a person, then choose what to add next to them */
+const quickB = el('button', { class: 'tool', id: 'quick-btn', type: 'button', 'aria-pressed': 'false', onclick: () => { FT.setQuick(!FT.quick); } }); quickB.hidden = true;
+find.before(quickB);
+const KINDS = {
+  sibling: ['Add brother or sister', 'إضافة أخ أو أخت'], child: ['Add son or daughter', 'إضافة ابن أو ابنة'], spouse: ['Add husband or wife', 'إضافة زوج أو زوجة'],
+  parents: ['Add parents', 'إضافة الوالدين'], pet: ['Add pet', 'إضافة حيوان أليف'], friend: ['Add family friend', 'إضافة صديق للعائلة']
+};
+FT.quickTap = id => {
+  const p = FT.tree && FT.tree.people[id]; if (!p) return;
+  X.show(() => (LNG.ar && p.ar.trim()) || p.name.trim() || FT.label(p), box => {
+    const kinds = FT.addKinds(id), acts = el('div', { class: 'pv-acts quick-acts' });
+    const go = fn => () => { X.dlg.close(); fn(); };
+    kinds.forEach(k => acts.append(big(P(KINDS[k][0], KINDS[k][1]), go(() => FT.addPerson(k, id)), k === 'sibling' || k === 'child' ? 'gilt' : '')));
+    if (!FT.viewAll() && p.isPartner && !p.pet && !FT.treeList().some(t => t.anchor === id)) {
+      const fn = (p.name.trim().split(/\s+/)[0] || FT.label(p)), fa = (p.ar.trim().split(/\s+/)[0] || fn);
+      acts.append(big(P('Start ' + fn + '’s family tree', 'ابدأ شجرة عائلة ' + fa), go(() => FT.startTree(id))));
+    }
+    if (!kinds.length) box.append(el('p', { class: 'muted', text: P('Family is added next to this person on the main tree.', 'يُضاف أقارب هذا الشخص في الشجرة الرئيسية.') }));
+    if (FT.canEdit(id)) acts.append(big(P('Edit profile', 'تعديل الملف'), go(() => { FT.openPanel(id); FT.edit(); })));
+    acts.append(big(P('See profile', 'عرض الملف'), go(() => FT.openPanel(id))));
+    box.append(acts);
+  });
+};
 const sync = () => {
   find.disabled = !FT.tree;
+  quickB.hidden = !FT.tree || !FT.canShape(); if (quickB.hidden && FT.quick) FT.setQuick(false);
+  quickB.textContent = FT.quick ? P('Done editing', 'إنهاء التعديل') : P('Edit mode', 'وضع التعديل');
+  quickB.classList.toggle('gilt', FT.quick); quickB.setAttribute('aria-pressed', FT.quick ? 'true' : 'false');
   const main = FT.treeList().find(t => t.id === 'tree');
   home.hidden = FT.treeId === 'tree' || !main;
   if (main) home.textContent = (LNG.ar ? '→ ' : '← ') + (LNG.ar && main.titleAr ? main.titleAr : main.title);
@@ -134,6 +160,7 @@ function openHelp() {
     [P('Tap a picture', 'اضغط على أي صورة'), P('to see that person: their birthday, where they live, their family and stories.', 'لرؤية ذلك الشخص: عيد ميلاده ومكان سكنه وعائلته وحكاياته.')],
     [P('Use + and −', 'استخدم + و −'), P('to make the tree bigger or smaller. On a phone you can also pinch with two fingers.', 'لتكبير الشجرة أو تصغيرها. على الهاتف يمكنك أيضًا استخدام إصبعين.')],
     [P('Find someone', 'البحث عن شخص'), P('lets you type a name and jump straight to them.', 'تتيح لك كتابة اسم والانتقال إليه مباشرة.')],
+    [P('Edit mode', 'وضع التعديل'), P('lets you tap anyone and add a brother, sister, child, husband or wife, parents, a pet or a friend right away.', 'يتيح لك الضغط على أي شخص وإضافة أخ أو أخت أو ابن أو زوج أو الوالدين أو حيوان أليف أو صديق مباشرة.')],
     [P('More', 'المزيد'), P('has birthdays, family news, recipes, the map and the slideshow.', 'فيه أعياد الميلاد وأخبار العائلة والأطباق والخريطة وعرض الصور.')],
     [P('Family trees', 'أشجار العائلة'), P('in More shows each side of the family on its own: a mother’s family, a wife’s family. “The whole family” puts them all together.', 'في «المزيد» تعرض كل جانب من العائلة وحده: عائلة الأم، عائلة الزوجة. و«العائلة كلها» تجمعهم معًا.')],
     ['عربي / English', P('switches the whole site between Arabic and English.', 'يبدّل الموقع كله بين العربية والإنجليزية.')]
@@ -176,7 +203,8 @@ function menuRows() {
   add.hidden = !FT.canShape(); box.insertBefore(add, $('x-help').nextSibling);
 }
 
-LNG.add({ 'Add family friend': 'إضافة صديق للعائلة', 'Add pet': 'إضافة حيوان أليف', 'Pet': 'حيوان أليف', 'Family friend': 'صديق العائلة',
+LNG.add({ 'Edit mode: tap a person to add family next to them.': 'وضع التعديل: اضغط على أي شخص لإضافة أقاربه بجانبه.',
+  'Add family friend': 'إضافة صديق للعائلة', 'Add pet': 'إضافة حيوان أليف', 'Pet': 'حيوان أليف', 'Family friend': 'صديق العائلة',
   'Father-in-law': 'والد الزوج / الزوجة', 'Mother-in-law': 'والدة الزوج / الزوجة', 'The whole family': 'العائلة كلها', 'Removed': 'تم الحذف',
   'New family trees need the updated database rules first.': 'الأشجار الجديدة تحتاج إلى تحديث قواعد قاعدة البيانات أولًا.', 'New family trees are not ready yet.': 'الأشجار الجديدة ليست جاهزة بعد.',
   'Family tree started. Brothers and sisters already on the main tree moved here.': 'بدأت الشجرة. الإخوة والأخوات الذين كانوا في الشجرة الرئيسية انتقلوا إلى هنا.',

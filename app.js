@@ -30,6 +30,7 @@ const cv = $('cv'), stage = $('stage'), hits = $('hits'), viewport = $('viewport
 
 /* ---------- state ---------- */
 let tree = null, photos = {}, L = null, zoom = 1, zoomMode = 'fit', selected = null, undo = [];
+let quickMode = false;   /* edit mode, see setQuick */
 let saveTimer = 0, saving = false, raf = 0, statusTimer = 0, armed = false, drag = null;
 let lastBox = '', album = { id: null, items: [], loading: false }, viewing = -1, pendingBackup = null, geo = null;
 let be = null, me = null, site, myMember, members = {}, secret = null, role = 'loading', wantGate = false, newAccount = false;
@@ -177,7 +178,7 @@ const myProfile = () => me && tree ? findKey(p => p.owner === me.uid) : null;
 const myName = () => (myMember && myMember.name) || (me && (me.name || me.email.split('@')[0])) || '';
 const nameOf = uid => (members[uid] && members[uid].name) || 'a relative';
 const deny = () => status(isIn() ? 'That part is locked.' : 'Sign in and join the family to change things.', true);
-const hint = () => isIn() || !me ? HINT : 'Looking only. Sign in to add or change things.';
+const hint = () => quickMode ? 'Edit mode: tap a person to add family next to them.' : isIn() || !me ? HINT : 'Looking only. Sign in to add or change things.';
 function computeRole() {
   if (site === undefined) return 'loading';
   if (site === null) return me ? 'setup' : 'out';
@@ -724,11 +725,13 @@ function plateLines(t) {
 }
 
 /* ---------- layout ---------- */
+/* the main person used to get a larger frame inside an ensō; the family's own picture has every frame the same size */
+const BIG_MAIN = false;
 const rowsH = rows => rows.reduce((s, r) => s + r.lines.length * r.lh + 3, 0);
 function measure(id) {
   /* in Arabic the Arabic name leads and the relation is worked out from the tree itself */
   const p = tree.people[id], AR = LNG.ar, en = p.name.trim(), arn = p.ar.trim(), name = AR ? (arn || en) : en, second = AR ? (arn ? en : '') : arn;
-  const role = AR ? (kinRole(id) || LNG.t(p.role.trim())) : p.role.trim(), feat = p.featured, maxW = feat ? 300 : CARD.w + 14;
+  const role = AR ? (kinRole(id) || LNG.t(p.role.trim())) : p.role.trim(), feat = BIG_MAIN && p.featured, maxW = feat ? 300 : CARD.w + 14;
   const mk = (t, size, slant, col) => { const italic = slant && !/[\u0600-\u06ff]/.test(t), f = fit(mctx, t, maxW, 500, FS, size, 12, italic); return { lines: f.lines, size: f.size, italic, col, lh: Math.round(f.size * (italic || !/[\u0600-\u06ff]/.test(t) ? 1.2 : 1.45)) }; };
   const pre = [], post = [];
   if (second && tree.busy) pre.push(mk(second, feat ? 23 : 20, false, 'name'));
@@ -822,29 +825,58 @@ function layout() {
   const inner = Math.max(maxX - minX, 600), W = Math.round(inner + 2 * PADX), sh = PADX - minX + (inner - (maxX - minX)) / 2;
   members.forEach(m => { m.x += sh; m.cx += sh; m.px += sh; });
 
-  const segs = [], joints = [], notes = [];
+  /* the branches: smooth gold curves. A couple's two lines sweep together under them; a few children hang from that point
+     on their own curves, a big family hangs from a bar with rounded shoulders. Small gold leaves grow here and there. */
+  const wire = new Path2D(), leaves = [], notes = [], segs = [], joints = [], R = 16;
+  let nLeaf = 0;
+  const drops = (xs, tops, by, ax) => {
+    const lo = Math.min(...xs, ax == null ? Infinity : ax), hi = Math.max(...xs, ax == null ? -Infinity : ax);
+    const rOf = i => Math.max(4, Math.min(R, tops[i] - by - 2));
+    const loIn = xs.some(x => Math.abs(x - lo) < .5) && (ax == null || Math.abs(ax - lo) > .5), hiIn = xs.some(x => Math.abs(x - hi) < .5) && (ax == null || Math.abs(ax - hi) > .5);
+    const bl = loIn ? lo + rOf(xs.findIndex(x => Math.abs(x - lo) < .5)) : lo, bh = hiIn ? hi - rOf(xs.findIndex(x => Math.abs(x - hi) < .5)) : hi;
+    if (bh - bl > .5) { wire.moveTo(bl, by); wire.lineTo(bh, by); }
+    xs.forEach((x, i) => {
+      const r = rOf(i), left = x - lo > .5, right = hi - x > .5;
+      if (left) { wire.moveTo(x - r, by); wire.quadraticCurveTo(x, by, x, by + r); }
+      if (right) { wire.moveTo(x + r, by); wire.quadraticCurveTo(x, by, x, by + r); }
+      wire.moveTo(x, left || right ? by + r : by); wire.lineTo(x, tops[i]);
+    });
+    return { lo, hi };
+  };
+  const sCurve = (x0, y0, x1, y1, k) => { const d = y1 - y0; wire.moveTo(x0, y0); wire.bezierCurveTo(x0, y0 + d * (k || .55), x1, y1 - d * .5, x1, y1); };
+  const sprout = (x, y, ang, sz) => leaves.push({ x, y, ang, s: sz || 11 });
   const link = (a, b, bottom, kids) => {
-    const jy = bottom + 34, by = bottom + 66; let ax = a.cx;
+    const sy = a.y + a.h + 6, jy = bottom + 48, by = bottom + 66; let ax = a.cx;
+    const xs = kids.map(m => m.cx), tops = kids.map(m => m.y - 4);
+    const near = kids.length && kids.length <= 3 && Math.max(...xs.map(x => Math.abs(x - (b ? (a.cx + b.cx) / 2 : a.cx)))) <= 260;
     if (b) {
-      segs.push([a.cx, a.y + a.h + 8, a.cx, jy], [b.cx, b.y + b.h + 8, b.cx, jy], [a.cx, jy, b.cx, jy]);
-      ax = (a.cx + b.cx) / 2; joints.push([ax, jy, 6]);
-      if (kids.length) segs.push([ax, jy, ax, by]);
+      ax = (a.cx + b.cx) / 2;
+      const meet = kids.length && !near ? by : jy, sb = b.y + b.h + 6;
+      sCurve(a.cx, sy, ax, meet, .82); sCurve(b.cx, sb, ax, meet, .82);
+      if (!kids.length) { joints.push([ax, meet, 4]); }
+      /* a leaf on one of the two lines, alternating sides through the tree */
+      const side = nLeaf++ % 2 ? a : b, sx = side.cx + (ax - side.cx) * .08, syy = (side === a ? sy : sb) + (meet - (side === a ? sy : sb)) * .3;
+      sprout(sx, syy, side.cx < ax ? Math.PI + .55 : -.55, 10);
       const w = P[b.id].wed, q = dp(w);
-      if (w) notes.push({ x: ax, y: jy - 16, max: Math.abs(b.cx - a.cx) - 20, text: LNG.t('Married') + ' ' + showDate(w), short: q.y ? LNG.t('Married') + ' ' + LNG.num(q.y) : '' });
-    } else if (kids.length) segs.push([ax, a.y + a.h + 8, ax, by]);
-    if (!kids.length) return;
-    const xs = kids.map(m => m.cx), lo = Math.min(ax, ...xs), hi = Math.max(ax, ...xs);
-    if (hi - lo > 1) { segs.push([lo, by, hi, by]); joints.push([ax, by, 4.5]); }
-    kids.forEach(m => { segs.push([m.cx, by, m.cx, m.y - 4]); joints.push([m.cx, m.y - 1, 5]); });
+      if (w) notes.push({ x: ax, y: Math.max(sy, sb) + 7, max: Math.abs(b.cx - a.cx) - 30, text: LNG.t('Married') + ' ' + showDate(w), short: q.y ? LNG.t('Married') + ' ' + LNG.num(q.y) : '' });
+      if (!kids.length) return;
+      if (near) { xs.forEach((x, i) => sCurve(ax, jy, x, tops[i])); return; }
+    } else {
+      if (!kids.length) return;
+      if (near) { xs.forEach((x, i) => sCurve(ax, sy, x, tops[i])); return; }
+      wire.moveTo(ax, sy); wire.lineTo(ax, by - R); wire.quadraticCurveTo(ax, by, ax - R, by); wire.moveTo(ax, by - R); wire.quadraticCurveTo(ax, by, ax + R, by);
+    }
+    const span = drops(xs, tops, by, ax);
+    if (kids.length >= 4 && span.hi - ax > 120) sprout(ax + (span.hi - ax) * .58, by - 1, -1.05, 12);
   };
   cores.forEach(u => link(u.members[0], u.members[1], rowY[u.depth] + rowH[u.depth], u.kids.map(k => k.core.members[0])));
   groups.forEach(g => {
     if (g.up) { link(g.up.members[0], g.up.members[1], y0 + upH, g.ms); return; }
     if (g.ms.length < 2) return;
-    /* below the top row a parents' bar already runs at this height, so an in-law's brothers and sisters get their own lower bracket */
-    const xs = g.ms.map(m => m.cx), by = g.top - (g.top > rowY[0] + 1 ? 10 : 24);
-    segs.push([Math.min(...xs), by, Math.max(...xs), by]);
-    g.ms.forEach(m => { segs.push([m.cx, by, m.cx, m.y - 4]); joints.push([m.cx, m.y - 1, 5]); });
+    /* brothers and sisters with no parents shown: a rounded arch over their frames.
+       Below the top row a parents' bar already runs at the usual height, so an in-law's arch sits lower */
+    const by = g.top - (g.top > rowY[0] + 1 ? 12 : 26);
+    drops(g.ms.map(m => m.cx), g.ms.map(m => m.y - 4), by, null);
   });
 
   const text = ((LNG.ar && tree.titleAr) || tree.title || 'Family Tree').toUpperCase();
@@ -852,10 +884,9 @@ function layout() {
   const tw = () => { font(mctx, 700, ts, FD); if ('letterSpacing' in mctx) mctx.letterSpacing = '2px'; const w = mctx.measureText(text).width; if ('letterSpacing' in mctx) mctx.letterSpacing = '0px'; return w; };
   while (ts > 18 && tw() > W - 2 * PADX - 180) ts--;
   const bw = Math.min(W - 2 * PADX, Math.max(tw() + 190, 470));
-  const star = members.find(m => m.feat);
-  return { W, H, members, segs, joints, notes,
+  return { W, H, members, segs, joints, notes, wire, leaves,
     title: { text, size: ts, x: (W - bw) / 2, y: PADT, w: bw, h: 72 },
-    focus: star ? { x: star.cx, y: star.py + star.ph / 2 } : { x: W / 2, y: H * .45 } };
+    focus: { x: W / 2, y: H * .5 } };
 }
 
 /* ---------- painting ---------- */
@@ -1032,16 +1063,37 @@ function scene(c) {
   const g = c.createRadialGradient(L.focus.x, L.focus.y, 0, L.focus.x, L.focus.y, Math.max(W, H) * .62);
   g.addColorStop(0, 'rgba(' + T.glow + ',.16)'); g.addColorStop(.5, 'rgba(' + T.glow + ',.05)'); g.addColorStop(1, 'rgba(' + T.glow + ',0)');
   c.fillStyle = g; c.fillRect(0, 0, W, H);
+  /* one great brushed swirl of gold behind the whole family */
+  if (ART.enso) { c.save(); c.globalAlpha = .36; c.drawImage(ART.enso, W * .03, H * .07, W * .94, H * .88); c.restore(); }
   painted(c, W, H, rnd);
   ribbon(c);
-  c.save(); c.fillStyle = leaf(c);
-  L.segs.forEach(sg => brush(c, sg[0], sg[1], sg[2], sg[3], 3.2, rnd));
-  L.joints.forEach(j => fleck(c, j[0], j[1], j[2] * 1.1, rnd)); c.restore();
+  goldWire(c, L.wire, 3.4);
+  L.leaves.forEach(f => goldLeaf(c, f.x, f.y, f.ang, f.s));
+  c.save(); c.fillStyle = leaf(c); L.joints.forEach(j => fleck(c, j[0], j[1], j[2] * 1.1, rnd)); c.restore();
   c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 500, 15, FS, !LNG.ar); c.fillStyle = T.role;
   L.notes.forEach(n => { const t = c.measureText(n.text).width <= n.max ? n.text : n.short && c.measureText(n.short).width <= n.max ? n.short : ''; if (t) c.fillText(t, n.x, n.y); });
   /* the main person sits inside the ensō from the painting */
   if (ART.enso) L.members.filter(m => m.feat).forEach(m => { const d = m.ph * 1.4; c.save(); c.drawImage(ART.enso, m.cx - d / 2, m.py + m.ph * .5 - d / 2, d, d); c.restore(); });
   L.members.forEach(m => member(c, m));
+}
+/* a branch drawn as a fine gold wire: a dark edge for depth, gold leaf, and a thin highlight along the top */
+function goldWire(c, path, wd) {
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+  c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = wd + 2.6; c.stroke(path);
+  c.strokeStyle = leaf(c); c.lineWidth = wd; c.stroke(path);
+  c.globalAlpha = .5; c.strokeStyle = '#fff1c9'; c.lineWidth = Math.max(.8, wd * .3); c.translate(-.5, -.7); c.stroke(path);
+  c.restore();
+}
+/* a small gold leaf on a curling stem */
+function goldLeaf(c, x, y, ang, s) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.lineCap = 'round';
+  c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 3.4; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(s * .3, -s * .05, s * .55, -s * .02); c.stroke();
+  c.strokeStyle = leaf(c); c.lineWidth = 1.8; c.stroke();
+  const blade = new Path2D(); blade.moveTo(s * .45, 0); blade.bezierCurveTo(s * .8, -s * .62, s * 1.45, -s * .5, s * 1.85, -s * .08); blade.bezierCurveTo(s * 1.4, s * .3, s * .85, s * .34, s * .45, 0);
+  c.save(); c.translate(.8, 1.2); c.fillStyle = 'rgba(0,0,0,.5)'; c.fill(blade); c.restore();
+  c.fillStyle = leaf(c); c.fill(blade);
+  c.strokeStyle = 'rgba(70,45,10,.55)'; c.lineWidth = .9; c.beginPath(); c.moveTo(s * .5, 0); c.quadraticCurveTo(s * 1.1, -s * .2, s * 1.75, -s * .08); c.stroke();
+  c.restore();
 }
 /* kintsugi veins from the corners and edges, and flakes of gold leaf, the way the painting has them */
 function painted(c, W, H, rnd) {
@@ -1405,6 +1457,23 @@ function closePanel() {
   if (selected === '#admin' && codeDraft) { saveCode(); codeDraft = false; }
   selected = null; panel.hidden = true; renderSoon(); hook('panel', null);
 }
+function addKinds(id) {
+  const p = tree && tree.people[id]; if (!p || !canShape()) return [];
+  if (mirrorOn && mirrored.has(id)) return [];
+  const kind = kindOf(id), upish = kind === 'up' || kind === 'upPartner', anchor = mirrorOn && tree.anchor === id, out = [];
+  if (!upish) out.push('sibling');
+  if (!upish && !p.pet && !anchor) out.push('child');
+  if (!p.isPartner && !p.partner && !p.pet && !anchor) out.push('spouse');
+  if ((kind === 'root' || kind === 'rootPartner') && !p.up) out.push('parents');
+  if (!upish && !p.pet && !anchor) out.push('pet');
+  if (!upish && !p.pet) out.push('friend');
+  return out;
+}
+/* edit mode: tapping a person offers ways to add family straight away, instead of opening their profile */
+function setQuick(on) {
+  quickMode = !!on && canShape(); document.body.classList.toggle('quick-on', quickMode);
+  status(quickMode ? 'Edit mode: tap a person to add family next to them.' : hint(), false, quickMode); hook('ui');
+}
 function addPerson(kind, target) {
   const sel = target || selected, p = tree.people[sel]; if (!p) return;
   if (!canShape()) { deny(); return; }
@@ -1546,7 +1615,11 @@ function removeMember(uid) {
 }
 
 /* ---------- wiring ---------- */
-hits.addEventListener('click', e => { const b = e.target.closest('.hit'); if (!b) return; if (b.dataset.id === '#title' && !canShape()) return; openPanel(b.dataset.id); });
+hits.addEventListener('click', e => {
+  const b = e.target.closest('.hit'); if (!b) return; if (b.dataset.id === '#title' && !canShape()) return;
+  if (quickMode && canShape() && isPerson(b.dataset.id) && typeof window.FT.quickTap === 'function') { window.FT.quickTap(b.dataset.id); return; }
+  openPanel(b.dataset.id);
+});
 $('p-close').onclick = $('p-done').onclick = closePanel;
 $('p-back').onclick = () => { if (isPerson(selected) && editing) { editing = false; fillPanel(); panel.scrollTop = 0; return; } openPanel(BACK[selected] || '#more'); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden && !document.querySelector('dialog[open]')) closePanel(); });
@@ -1736,7 +1809,7 @@ window.FT = {
   get selected() { return selected; }, get secret() { return secret; }, get site() { return site; }, get layout() { return L; }, get geo() { return geo; },
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
   isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
-  get editing() { return editing; }, photoOk, setMain,
+  get editing() { return editing; }, photoOk, setMain, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
   get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree,
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, reveal, readPhoto, download, loadGeo, locate, norm,
