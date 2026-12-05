@@ -393,6 +393,25 @@ function sharpen() {
   scene(c); sharp.hidden = false;
 }
 viewport.addEventListener('scroll', sharpSoon, { passive: true });
+/* hold the left mouse button anywhere on the tree and drag to move around it; a short click still opens a person */
+(() => {
+  let pan = null, moved = false;
+  viewport.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    pan = { x: e.clientX, y: e.clientY, sl: viewport.scrollLeft, st: viewport.scrollTop, id: e.pointerId }; moved = false;
+  });
+  addEventListener('pointermove', e => {
+    if (!pan || e.pointerId !== pan.id) return;
+    const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+    if (!moved && Math.hypot(dx, dy) < 6) return;
+    if (!moved) { moved = true; viewport.classList.add('panning'); }
+    viewport.scrollLeft = pan.sl - dx; viewport.scrollTop = pan.st - dy; e.preventDefault();
+  });
+  const end = () => { if (!pan) return; pan = null; viewport.classList.remove('panning'); if (moved) setTimeout(() => { moved = false; }, 0); };
+  addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  /* the click that ends a drag does not open anyone */
+  viewport.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); } }, true);
+})();
 if (window.visualViewport) { visualViewport.addEventListener('resize', sharpSoon); visualViewport.addEventListener('scroll', sharpSoon); }
 const renderSoon = () => { if (!raf) raf = requestAnimationFrame(render); };
 function status(msg, err, sticky) {
