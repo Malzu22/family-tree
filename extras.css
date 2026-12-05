@@ -178,3 +178,18 @@ html[lang=ar] .panel .pv-name{font:700 2.1rem/1.3 "Amiri",serif}
 .quick-on .hit:hover,.quick-on .hit:focus-visible{outline:2px dashed rgba(232,200,119,.9);outline-offset:3px;border-radius:6px}
 .quick-acts{display:grid;grid-template-columns:1fr;gap:10px;margin-top:4px}
 @media (min-width:520px){.quick-acts{grid-template-columns:1fr 1fr}}
+
+/* edit mode: small gold buttons that open right above the person you tapped */
+.qpop{position:fixed;z-index:60;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:max-content;max-width:min(92vw,330px);padding:8px;border-radius:16px;
+  background:rgba(14,11,8,.95);border:1px solid rgba(217,178,95,.75);box-shadow:0 12px 32px rgba(0,0,0,.65),0 0 0 1px #000,inset 0 1px 0 rgba(255,236,190,.08);animation:qpin .14s ease-out}
+.qpop[hidden]{display:none}
+.qpop::after{content:'';position:absolute;left:var(--ax,50%);bottom:-7px;width:12px;height:12px;margin-left:-6px;background:rgb(14,11,8);
+  border-right:1px solid rgba(217,178,95,.75);border-bottom:1px solid rgba(217,178,95,.75);transform:rotate(45deg)}
+.qpop.below::after{bottom:auto;top:-7px;transform:rotate(225deg)}
+.qchip{font:500 15px/1.1 var(--ui);min-height:36px;padding:8px 13px;border-radius:999px;border:1px solid rgba(217,178,95,.5);background:#191510;color:#f3e6c4;cursor:pointer;white-space:nowrap}
+.qchip.add::before{content:'+';color:#e8c877;font-weight:700;margin-inline-end:6px}
+.qchip.edit{border-style:dashed}
+.qchip:hover,.qchip:focus-visible{background:#c99a45 url(art/gold.webp) center/180px;color:#1a1408;border-color:#f0d58c;outline:none}
+.qchip:hover::before,.qchip:focus-visible::before{color:#1a1408}
+@keyframes qpin{from{opacity:0;transform:translateY(4px) scale(.97)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.qpop{animation:none}}

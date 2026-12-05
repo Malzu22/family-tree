@@ -120,29 +120,48 @@ $('undo').before(home);
 /* edit mode: tap a person, then choose what to add next to them */
 const quickB = el('button', { class: 'tool', id: 'quick-btn', type: 'button', 'aria-pressed': 'false', onclick: () => { FT.setQuick(!FT.quick); } }); quickB.hidden = true;
 find.before(quickB);
-const KINDS = {
-  sibling: ['Add brother or sister', 'إضافة أخ أو أخت'], child: ['Add son or daughter', 'إضافة ابن أو ابنة'], spouse: ['Add husband or wife', 'إضافة زوج أو زوجة'],
-  parents: ['Add parents', 'إضافة الوالدين'], pet: ['Add pet', 'إضافة حيوان أليف'], friend: ['Add family friend', 'إضافة صديق للعائلة']
+/* the small gold buttons that open right above the person tapped in edit mode */
+const QUICK = {
+  sibling: ['Brother or sister', 'أخ أو أخت'], child: ['Son or daughter', 'ابن أو ابنة'], spouse: ['Husband or wife', 'زوج أو زوجة'],
+  parents: ['Parents', 'الوالدان'], pet: ['Pet', 'حيوان أليف'], friend: ['Friend', 'صديق']
 };
+const qp = el('div', { class: 'qpop', id: 'qpop', role: 'menu' }); qp.hidden = true; document.body.append(qp);
+function closeQuick() { if (qp.hidden) return; qp.hidden = true; qp.textContent = ''; delete qp.dataset.id; }
+function placeQuick() {
+  const id = qp.dataset.id, hit = id && document.querySelector('.hit[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+  if (!hit) { closeQuick(); return; }
+  const r = hit.getBoundingClientRect(), w = qp.offsetWidth, h = qp.offsetHeight, top = $('viewport').getBoundingClientRect().top;
+  const cx = r.left + r.width / 2, x = Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2));
+  let y = r.top - h - 12, below = false;
+  if (y < top + 4) { y = r.bottom + 10; below = true; }
+  qp.classList.toggle('below', below); qp.style.left = Math.round(x) + 'px'; qp.style.top = Math.round(y) + 'px';
+  qp.style.setProperty('--ax', Math.round(Math.max(18, Math.min(w - 18, cx - x))) + 'px');
+}
 FT.quickTap = id => {
   const p = FT.tree && FT.tree.people[id]; if (!p) return;
-  X.show(() => (LNG.ar && p.ar.trim()) || p.name.trim() || FT.label(p), box => {
-    const kinds = FT.addKinds(id), acts = el('div', { class: 'pv-acts quick-acts' });
-    const go = fn => () => { X.dlg.close(); fn(); };
-    kinds.forEach(k => acts.append(big(P(KINDS[k][0], KINDS[k][1]), go(() => FT.addPerson(k, id)), k === 'sibling' || k === 'child' ? 'gilt' : '')));
-    if (!FT.viewAll() && p.isPartner && !p.pet && !FT.treeList().some(t => t.anchor === id)) {
-      const fn = (p.name.trim().split(/\s+/)[0] || FT.label(p)), fa = (p.ar.trim().split(/\s+/)[0] || fn);
-      acts.append(big(P('Start ' + fn + '’s family tree', 'ابدأ شجرة عائلة ' + fa), go(() => FT.startTree(id))));
-    }
-    if (!kinds.length) box.append(el('p', { class: 'muted', text: P('Family is added next to this person on the main tree.', 'يُضاف أقارب هذا الشخص في الشجرة الرئيسية.') }));
-    if (FT.canEdit(id)) acts.append(big(P('Edit profile', 'تعديل الملف'), go(() => { FT.openPanel(id); FT.edit(); })));
-    acts.append(big(P('See profile', 'عرض الملف'), go(() => FT.openPanel(id))));
-    box.append(acts);
-  });
+  if (!qp.hidden && qp.dataset.id === id) { closeQuick(); return; }
+  if (FT.selected) FT.closePanel();
+  qp.textContent = ''; qp.dataset.id = id;
+  const chip = (text, fn, cls) => el('button', { class: 'qchip' + (cls ? ' ' + cls : ''), type: 'button', role: 'menuitem', text, onclick: () => { closeQuick(); fn(); } });
+  FT.addKinds(id).forEach(k => qp.append(chip(P(QUICK[k][0], QUICK[k][1]), () => FT.addPerson(k, id), 'add')));
+  if (!FT.viewAll() && p.isPartner && !p.pet && !FT.treeList().some(t => t.anchor === id)) qp.append(chip(P('Their family tree', 'شجرة عائلته'), () => FT.startTree(id), 'tree'));
+  if (FT.canEdit(id)) qp.append(chip(P('Edit', 'تعديل'), () => { FT.openPanel(id); FT.edit(); }, 'edit'));
+  qp.hidden = false; placeQuick();
+  const first = qp.querySelector('.qchip'); if (first && document.activeElement && document.activeElement.classList.contains('hit')) first.focus({ preventScroll: true });
 };
+/* it goes away when you tap elsewhere, zoom or leave edit mode */
+document.addEventListener('pointerdown', e => { if (!qp.hidden && !qp.contains(e.target) && !e.target.closest('.hit')) closeQuick(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQuick(); });
+/* scrolling the tree carries the buttons along with the person */
+let qRaf = 0; const follow = () => { if (!qp.hidden && !qRaf) qRaf = requestAnimationFrame(() => { qRaf = 0; placeQuick(); }); };
+$('viewport').addEventListener('scroll', follow, { passive: true });
+addEventListener('resize', follow);
+FT.on('panel', id => { if (id) closeQuick(); });
+['zin', 'zout', 'zfit'].forEach(k => $(k) && $(k).addEventListener('click', closeQuick));
 const sync = () => {
   find.disabled = !FT.tree;
   quickB.hidden = !FT.tree || !FT.canShape(); if (quickB.hidden && FT.quick) FT.setQuick(false);
+  if (!FT.quick) closeQuick();
   quickB.textContent = FT.quick ? P('Done editing', 'إنهاء التعديل') : P('Edit mode', 'وضع التعديل');
   quickB.classList.toggle('gilt', FT.quick); quickB.setAttribute('aria-pressed', FT.quick ? 'true' : 'false');
   const main = FT.treeList().find(t => t.id === 'tree');
