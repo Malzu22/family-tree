@@ -164,6 +164,7 @@ function menuRows() {
 LNG.add({ 'Add family friend': 'إضافة صديق للعائلة', 'Add pet': 'إضافة حيوان أليف', 'Pet': 'حيوان أليف', 'Family friend': 'صديق العائلة',
   'Father-in-law': 'والد الزوج / الزوجة', 'Mother-in-law': 'والدة الزوج / الزوجة', 'The whole family': 'العائلة كلها', 'Removed': 'تم الحذف',
   'New family trees need the updated database rules first.': 'الأشجار الجديدة تحتاج إلى تحديث قواعد قاعدة البيانات أولًا.', 'New family trees are not ready yet.': 'الأشجار الجديدة ليست جاهزة بعد.',
+  'Family tree started. Brothers and sisters already on the main tree moved here.': 'بدأت الشجرة. الإخوة والأخوات الذين كانوا في الشجرة الرئيسية انتقلوا إلى هنا.',
   'Family tree started. Add their names, then their brothers and sisters.': 'بدأت الشجرة. أضف الأسماء ثم الإخوة والأخوات.',
   'Only the admin can start a new family tree.': 'المشرف وحده يستطيع بدء شجرة جديدة.',
   'Find someone': 'البحث عن شخص', 'Profile': 'الملف الشخصي', 'Tap a picture to see that person.': 'اضغط على أي صورة لرؤية ذلك الشخص.',

@@ -432,25 +432,33 @@ function startTree(aid) {
   const a = tree && tree.people[aid];
   if (!a || viewAll() || !canShape()) { deny(); return Promise.resolve(); }
   if (metaOne) { status(isAdmin() ? 'New family trees need the updated database rules first.' : 'New family trees are not ready yet.', true); return Promise.resolve(); }
-  const P = tree.people, id = 't' + newId(), fa = newId(), mo = newId(), links = {}, bl = () => ({ partner: null, up: null, kids: [], sibs: [] });
+  const P = tree.people, id = 't' + newId(), links = {}, bl = () => ({ partner: null, up: null, kids: [], sibs: [] });
+  /* parents already shown above this person are shared with the new tree; brothers and sisters already beside them move into it */
+  const up = a.up && P[a.up] ? a.up : null, upMate = up && P[up].partner && P[P[up].partner] ? P[up].partner : null;
+  const fa = up || newId(), mo = up ? upMate : newId(), carried = (a.sibs || []).filter(x => P[x]);
   const mate = a.isPartner ? primaryOf(aid) : a.partner, kids = (a.isPartner ? (P[mate] ? P[mate].kids : []) : a.kids).slice();
-  links[fa] = { partner: mo, up: null, kids: [aid], sibs: [] }; links[mo] = bl();
-  links[aid] = { partner: mate || null, up: null, kids, sibs: [] }; if (mate) links[mate] = bl();
   const walk = k => { if (links[k] || !P[k]) return; const q = P[k]; links[k] = { partner: q.partner || null, up: null, kids: q.kids.slice(), sibs: [] }; if (q.partner) links[q.partner] = links[q.partner] || bl(); q.kids.forEach(walk); };
-  kids.forEach(walk);
+  links[fa] = { partner: mo || null, up: null, kids: [aid].concat(carried), sibs: [] }; if (mo) links[mo] = bl();
+  links[aid] = { partner: mate || null, up: null, kids, sibs: [] }; if (mate) links[mate] = bl();
+  kids.forEach(walk); carried.forEach(walk);
   const rest = t => { const w = String(t || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? w.slice(1).join(' ') : w[0] || ''; };
   const first = (a.name.trim().split(/\s+/)[0] || label(a)), star = findKey(q => q.featured), starMate = star && P[star].partner;
   const [rf, rm] = mate && star === aid ? ['Father', 'Mother'] : aid === starMate || (P[mate] && mate === star) ? ['Father-in-law', 'Mother-in-law']
     : kindOf(aid) === 'rootPartner' ? ['Grandfather', 'Grandmother'] : [first + '’s father', first + '’s mother'];
   const meta = { v: 1, title: str((rest(a.name) || label(a)) + ' Family', 48), titleAr: a.ar.trim() ? str('عائلة ' + rest(a.ar), 48) : '', theme: tree.theme, details: tree.details, busy: !!tree.busy, moments: [],
     rootId: fa, featured: star && links[star] && star !== mate ? star : aid, locked: false, links, anchor: aid };
-  return be.commit([
-    { op: 'set', path: 'meta/' + id, data: meta },
-    { op: 'set', path: 'people/' + fa, data: lean(fa, profileOf(blank(rf, { g: 'm' }))) },
-    { op: 'set', path: 'people/' + mo, data: lean(mo, profileOf(blank(rm, { g: 'f' }))) }
-  ]).then(() => {
-    rMetas = Object.assign({}, rMetas, { [id]: meta }); rPeople = Object.assign({}, rPeople, { [fa]: profileOf(blank(rf, { g: 'm' })), [mo]: profileOf(blank(rm, { g: 'f' })) });
-    return showTree(id).then(() => { status('Family tree started. Add their names, then their brothers and sisters.', false, true); setTimeout(() => { if (tree && tree.people[fa]) openPanel(fa, true); }, 300); });
+  const made = up ? {} : { [fa]: profileOf(blank(rf, { g: 'm' })), [mo]: profileOf(blank(rm, { g: 'f' })) };
+  return be.commit([{ op: 'set', path: 'meta/' + id, data: meta }].concat(Object.keys(made).map(k => ({ op: 'set', path: 'people/' + k, data: lean(k, Object.assign({}, made[k])) }))))
+  .then(() => {
+    rMetas = Object.assign({}, rMetas, { [id]: meta }); rPeople = Object.assign({}, rPeople, made);
+    if (carried.length) change(() => {
+      const gone = new Set(), drop = k => { const q = P[k]; if (!q || gone.has(k)) return; gone.add(k); if (q.partner) drop(q.partner); q.kids.forEach(drop); };
+      carried.forEach(drop); P[aid].sibs = []; gone.forEach(k => { delete P[k]; });
+    });
+    return showTree(id).then(() => {
+      status(carried.length ? 'Family tree started. Brothers and sisters already on the main tree moved here.' : 'Family tree started. Add their names, then their brothers and sisters.', false, true);
+      if (!up) setTimeout(() => { if (tree && tree.people[fa]) openPanel(fa, true); }, 300);
+    });
   }, e => status(e && e.code === 'permission-denied' ? 'Only the admin can start a new family tree.' : 'That did not save. Try again.', true));
 }
 /* the admin removes a whole extra tree; people who are also in another tree stay */
