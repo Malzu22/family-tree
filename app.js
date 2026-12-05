@@ -837,12 +837,14 @@ function layout() {
   const y = Math.max(...sky.map(k => k.b)) + GAPY;
   let lo = mb.l, hi = mb.r; items.forEach(it => { lo = Math.min(lo, it.l); hi = Math.max(hi, it.l + it.w); });
   const half = Math.max(mid - lo, hi - mid) + PADX, W = Math.round(2 * half), sx = half - mid, H = Math.round(Math.max(main.H, y - GAPY + PADB));
-  const wire = new Path2D(), out = { W, H, members: [], segs: [], joints: [], notes: [], leaves: [], wire, subtitles: [], marks: [], links: [], focus: { x: W / 2, y: H * .45 } };
+  const wire = new Path2D(), out = { W, H, members: [], segs: [], joints: [], notes: [], leaves: [], wire, subtitles: [], marks: [], links: [], bars: [], posts: [], focus: { x: W / 2, y: H * .45 } };
   const put = (q, dx, dy) => {
     q.members.forEach(m => { m.x += dx; m.cx += dx; m.px += dx; m.y += dy; m.py += dy; out.members.push(m); });
     q.notes.forEach(n => { n.x += dx; n.y += dy; out.notes.push(n); });
     q.leaves.forEach(f => { f.x += dx; f.y += dy; out.leaves.push(f); });
     q.joints.forEach(j => out.joints.push([j[0] + dx, j[1] + dy, j[2]]));
+    (q.bars || []).forEach(b => out.bars.push({ y: b.y + dy, l: b.l + dx, r: b.r + dx }));
+    (q.posts || []).forEach(b => out.posts.push({ x: b.x + dx, t: b.t + dy, b: b.b + dy }));
     wire.addPath(q.wire, new DOMMatrix([1, 0, 0, 1, dx, dy]));
   };
   put(main, sx, 0);
@@ -868,7 +870,14 @@ function layout() {
     const free = x => below.every(m => x < m.x - 12 || x > m.x + m.w + 12);
     let cx = tx;
     for (let k = 0; k < 200; k++) { const c1 = tx + k * 8, c2 = tx - k * 8; if (free(c1)) { cx = c1; break; } if (free(c2)) { cx = c2; break; } }
-    out.links.push({ pts: [[a.cx, y0], [a.cx, gy], [cx, gy], [cx, top], [tx, top], [tx, ty]], n: it.n });
+    const pts = [[a.cx, y0], [a.cx, gy], [cx, gy], [cx, top], [tx, top], [tx, ty]], hops = [];
+    /* every place it crosses a straight branch: a small bridge there, so it jumps over instead of joining */
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      if (Math.abs(x1 - x2) < .5) { const lo = Math.min(y1, y2) + 24, hi = Math.max(y1, y2) - 24; out.bars.forEach(b => { if (b.l < x1 - 10 && b.r > x1 + 10 && b.y > lo && b.y < hi) hops.push({ x: x1, y: b.y, v: true }); }); }
+      else if (Math.abs(y1 - y2) < .5) { const lo = Math.min(x1, x2) + 24, hi = Math.max(x1, x2) - 24; out.posts.forEach(p => { if (p.t < y1 - 10 && p.b > y1 + 10 && p.x > lo && p.x < hi) hops.push({ x: p.x, y: y1, v: false }); }); }
+    }
+    out.links.push({ pts, hops, n: it.n });
   });
   return out;
 }
@@ -940,16 +949,17 @@ function layoutOne(skip) {
 
   /* the branches: smooth gold curves. A couple's two lines sweep together under them; a few children hang from that point
      on their own curves, a big family hangs from a bar with rounded shoulders. Small gold leaves grow here and there. */
-  const wire = new Path2D(), leaves = [], notes = [], segs = [], joints = [], R = 16;
+  const wire = new Path2D(), leaves = [], notes = [], segs = [], joints = [], bars = [], posts = [], R = 16;
   let nLeaf = 0;
   const drops = (xs, tops, by, ax) => {
     const lo = Math.min(...xs, ax == null ? Infinity : ax), hi = Math.max(...xs, ax == null ? -Infinity : ax);
     const rOf = i => Math.max(4, Math.min(R, tops[i] - by - 2));
     const loIn = xs.some(x => Math.abs(x - lo) < .5) && (ax == null || Math.abs(ax - lo) > .5), hiIn = xs.some(x => Math.abs(x - hi) < .5) && (ax == null || Math.abs(ax - hi) > .5);
     const bl = loIn ? lo + rOf(xs.findIndex(x => Math.abs(x - lo) < .5)) : lo, bh = hiIn ? hi - rOf(xs.findIndex(x => Math.abs(x - hi) < .5)) : hi;
-    if (bh - bl > .5) { wire.moveTo(bl, by); wire.lineTo(bh, by); }
+    if (bh - bl > .5) { wire.moveTo(bl, by); wire.lineTo(bh, by); bars.push({ y: by, l: bl, r: bh }); }
     xs.forEach((x, i) => {
       const r = rOf(i), left = x - lo > .5, right = hi - x > .5;
+      posts.push({ x, t: by, b: tops[i] });
       if (left) { wire.moveTo(x - r, by); wire.quadraticCurveTo(x, by, x, by + r); }
       if (right) { wire.moveTo(x + r, by); wire.quadraticCurveTo(x, by, x, by + r); }
       wire.moveTo(x, left || right ? by + r : by); wire.lineTo(x, tops[i]);
@@ -1007,7 +1017,7 @@ function layoutOne(skip) {
   const tw = () => { font(mctx, 700, ts, FD); if ('letterSpacing' in mctx) mctx.letterSpacing = '2px'; const w = mctx.measureText(text).width; if ('letterSpacing' in mctx) mctx.letterSpacing = '0px'; return w; };
   while (ts > 18 && tw() > W - 2 * PADX - 180) ts--;
   const bw = Math.min(W - 2 * PADX, Math.max(tw() + 190, 470));
-  return { W, H, members, segs, joints, notes, wire, leaves,
+  return { W, H, members, segs, joints, notes, wire, leaves, bars, posts,
     title: { text, size: ts, x: (W - bw) / 2, y: PADT, w: bw, h: 72 },
     focus: { x: W / 2, y: H * .5 } };
 }
@@ -1231,6 +1241,21 @@ function familyLink(c, k) {
   c.setLineDash([14, 7]); c.strokeStyle = leaf(c); c.lineWidth = 3.6; c.stroke(p);
   c.setLineDash([]); c.globalAlpha = .5; c.strokeStyle = '#fff1c9'; c.lineWidth = 1; c.translate(-.5, -.6); c.setLineDash([14, 7]); c.stroke(p);
   c.restore();
+  /* bridges: clear the crossing, put the branch back whole, and arch the family line over it */
+  (k.hops || []).forEach(h => {
+    const r = 11;
+    c.save(); c.fillStyle = T.bg || '#0b0a08'; c.beginPath(); c.arc(h.x, h.y, r + 5, 0, Math.PI * 2); c.fill(); c.restore();
+    const under = new Path2D();
+    if (h.v) { under.moveTo(h.x - r - 7, h.y); under.lineTo(h.x + r + 7, h.y); } else { under.moveTo(h.x, h.y - r - 7); under.lineTo(h.x, h.y + r + 7); }
+    goldWire(c, under, 3.4);
+    const arch = new Path2D();
+    if (h.v) { arch.moveTo(h.x, h.y - r - 6); arch.lineTo(h.x, h.y - r); arch.arc(h.x, h.y, r, -Math.PI / 2, Math.PI / 2, false); arch.lineTo(h.x, h.y + r + 6); }
+    else { arch.moveTo(h.x - r - 6, h.y); arch.lineTo(h.x - r, h.y); arch.arc(h.x, h.y, r, Math.PI, 0, false); arch.lineTo(h.x + r + 6, h.y); }
+    c.save(); c.lineCap = 'round';
+    c.strokeStyle = 'rgba(0,0,0,.65)'; c.lineWidth = 7; c.stroke(arch);
+    c.strokeStyle = leaf(c); c.lineWidth = 3.6; c.stroke(arch);
+    c.restore();
+  });
 }
 /* a small numbered gold medal: the same number on a person and on their family's own little tree */
 function medal(c, x, y, n) {
