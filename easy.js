@@ -91,8 +91,8 @@ function drawView(id) {
 
   /* what you can do from here, biggest first */
   const acts = el('div', { class: 'pv-acts' }), inn = FT.isIn();
-  if (FT.canEdit(id)) acts.append(big(P('Edit', 'تعديل'), () => FT.edit(), 'gilt'));
-  else if (inn && !p.pet) acts.append(big(P('Suggest a change', 'اقترح تعديلًا'), () => X.openSuggest(id), 'gilt'));
+  if (FT.canEdit(id)) acts.append(big(P('Edit', 'تعديل'), () => FT.edit(), 'lead'));
+  else if (inn && !p.pet) acts.append(big(P('Suggest a change', 'اقترح تعديلًا'), () => X.openSuggest(id), 'lead'));
   if (!FT.canShape() && FT.canFamily(id)) {
     const FAM = { spouse: ['Add my husband or wife', 'أضف زوجي أو زوجتي'], child: ['Add a son or daughter', 'أضف ابنًا أو ابنة'], pet: ['Add a pet', 'أضف حيوانًا أليفًا'] };
     FT.addKinds(id).forEach(k => { if (FAM[k]) acts.append(big(P(FAM[k][0], FAM[k][1]), () => FT.addPerson(k, id))); });

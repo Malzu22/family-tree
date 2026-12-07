@@ -293,6 +293,9 @@ dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px);-webkit-ba
 /* the buttons that move between views of the family: clean deep blue with gold lettering, no gold leaf */
 .tool.lead{background:linear-gradient(#1d2856,#121a3c);border-color:rgba(217,178,95,.8);color:var(--gold-hi);font-weight:500;letter-spacing:.01em}
 .tool.lead:hover{background:linear-gradient(#26346e,#182250);border-color:var(--gold-hi)}
+/* the main action on a profile matches the family buttons on top: deep blue with gold */
+.btn.lead{background:linear-gradient(#1d2856,#121a3c);border-color:rgba(217,178,95,.8);color:var(--gold-hi);font-weight:500;text-shadow:none}
+.btn.lead:hover{background:linear-gradient(#26346e,#182250);border-color:var(--gold-hi)}
 
 /* the profile picture: a clean black frame with two fine gold lines, the same on all four sides */
 .pv-photo,.pv-photo.pv-mourn{position:relative;display:block;padding:0;border:3px solid #d9b25f;border-image:linear-gradient(140deg,#f6e2a6,#b98a35 36%,#f0d58a 62%,#8a6524) 1;

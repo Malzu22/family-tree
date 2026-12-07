@@ -478,6 +478,7 @@ function menu() {
   row('x-rel', P('How are we related?', 'ما صلة القرابة بيننا؟'), () => openRelated());
   row('x-jr', P('Family journeys on the map', 'رحلات العائلة على الخريطة'), () => window.FTX.openJourneys());
   row('x-show', P('Slideshow for gatherings', 'عرض الصور في المناسبات'), () => window.FTX.slideshow());
+  row('x-video', P('Video of the tree', 'فيديو الشجرة'), () => window.FTX.treeVideo());
   if (inn) row('x-log', P('Recent changes', 'آخر التغييرات'), openLog);
   box.append(el('button', { class: 'rowb', id: 'x-lang', type: 'button', 'data-lang-switch': true, lang: LNG.ar ? 'en' : 'ar', text: LNG.ar ? 'English' : 'عربي' }));
 }

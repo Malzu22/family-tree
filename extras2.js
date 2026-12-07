@@ -275,10 +275,49 @@ function openJourneys(first) {
 }
 
 /* ---------- slideshow ---------- */
+/* The order of the slideshow: generation by generation, oldest first. Within a generation the main person's own
+   household comes first, then the rest of their family (grandparents on the father's side before the mother's),
+   then the mother's side, the father's side, and last the families that married in. Left to right within each. */
+function showOrder(T0, L0) {
+  const P0 = T0.people, ids = (L0 ? L0.members.map(m => m.id) : Object.keys(P0)).filter(id => P0[id]);
+  const x = {}; (L0 ? L0.members : []).forEach(m => { x[m.id] = m.cx; });
+  const star = Object.keys(P0).find(k => P0[k].featured) || T0.rootId, all = Object.keys(P0);
+  const kidsOf = id => ((P0[id] && P0[id].kids) || []).filter(k => P0[k]);
+  const mates = id => { const p = P0[id], out = []; if (!p) return out; [p.partner, p.partner2].forEach(m => { if (m && P0[m]) out.push(m); }); all.forEach(k => { if (P0[k].partner === id || P0[k].partner2 === id) out.push(k); }); return out; };
+  /* how many generations above (−) or below (+) the main person everyone is */
+  const adj = {}, link = (a, b, d) => { if (!P0[a] || !P0[b] || a === b) return; (adj[a] = adj[a] || []).push([b, d]); (adj[b] = adj[b] || []).push([a, -d]); };
+  all.forEach(id => { const p = P0[id]; [p.partner, p.partner2].forEach(m => link(id, m, 0)); kidsOf(id).forEach(k => link(id, k, 1)); (p.sibs || []).forEach(k => link(id, k, 0)); if (p.up) link(p.up, id, 1); });
+  (T0.sections || []).forEach(q => { if (q.anchor) link(q.root, q.anchor, 1); });
+  const gen = {}; if (P0[star]) { gen[star] = 0; const q = [star]; while (q.length) { const a = q.shift(); (adj[a] || []).forEach(([b, d]) => { if (gen[b] == null) { gen[b] = gen[a] + d; q.push(b); } }); } }
+  /* which part of the family everyone belongs to */
+  const grp = {}, sub = {}, tag = (id, g, s, seen) => {
+    seen = seen || new Set(); if (!P0[id] || seen.has(id)) return; seen.add(id);
+    if (grp[id] == null) { grp[id] = g; sub[id] = s || 0; }
+    mates(id).forEach(m => { if (grp[m] == null) { grp[m] = g; sub[m] = s || 0; } });
+    kidsOf(id).forEach(k => tag(k, g, s, seen)); mates(id).forEach(m => kidsOf(m).forEach(k => tag(k, g, s, seen)));
+  };
+  tag(star, 0);
+  const parent = all.find(k => kidsOf(k).includes(star)), mum = parent && (mates(parent).find(m => P0[m].g === 'f') || (P0[parent].g === 'f' ? null : mates(parent)[0]));
+  const dad = parent && (P0[parent].g === 'f' ? mates(parent)[0] || null : parent), mother = P0[parent] && P0[parent].g === 'f' ? parent : mum;
+  const elders = (who, side) => {
+    if (!who || !P0[who]) return [];
+    if (grp[who] == null) { grp[who] = 1; sub[who] = side; }
+    const up = P0[who].up && P0[who].up in P0 ? P0[who].up : all.find(k => kidsOf(k).includes(who));
+    if (up) [up].concat(mates(up)).forEach(g => { if (grp[g] == null) { grp[g] = 1; sub[g] = side; } });
+    return ((P0[who].sibs || []).concat(up ? kidsOf(up) : [])).filter(k => k !== who && P0[k]);
+  };
+  const dadSibs = elders(dad, 0), mumSibs = elders(mother, 1);
+  [dad, mother].filter(Boolean).forEach(pa => kidsOf(pa).forEach(k => tag(k, 1)));
+  mumSibs.forEach(k => tag(k, 2)); dadSibs.forEach(k => tag(k, 3));
+  (T0.sections || []).forEach(q => tag(q.root, 4));
+  const g = id => gen[id] == null ? 99 : gen[id], r = id => grp[id] == null ? 5 : grp[id];
+  const at = {}; ids.forEach((id, i) => { at[id] = i; });
+  return ids.slice().sort((a, b) => (g(a) - g(b)) || (r(a) - r(b)) || ((sub[a] || 0) - (sub[b] || 0)) || ((x[a] || 0) - (x[b] || 0)) || (at[a] - at[b]));
+}
 let showing = null;
 function slideshow() {
   if (showing || !FT.tree) return;
-  const P0 = FT.tree.people, L0 = FT.layout, order = L0 ? L0.members.slice().sort((a, b) => (a.y - b.y) || (a.cx - b.cx)).map(m => m.id).filter(id => P0[id]) : Object.keys(P0);
+  const P0 = FT.tree.people, L0 = FT.layout, order = showOrder(FT.tree, L0);
   const g = KIN.graph(FT.tree), star = Object.keys(P0).find(k => P0[k].featured);
   const slides = [{ tree: true, title: (LNG.ar && FT.tree.titleAr) || FT.tree.title, sub: '' }];
   const caption = id => {
@@ -330,7 +369,116 @@ function slideshow() {
   }, () => {}));
 }
 
-Object.assign(X, { card, openJourneys, slideshow });
+/* ---------- a video of the tree ---------- */
+/* The tree on screen is drawn once, big enough that every name reads clearly, then a camera slides across it from
+   left to right (row by row when it is taller than the picture) while the browser records: a short video to share. */
+let vid = null;
+const VTYPES = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+const canRecord = () => !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream);
+function treeVideo() {
+  if (!FT.tree || !FT.layout) return;
+  if (!vid || !vid.busy) vid = { shape: vid ? vid.shape : 'wide', step: 'choose', progress: 0, sec: 0, total: 0, url: vid && vid.url || '', blob: vid && vid.blob || null, name: vid && vid.name || '', err: '', live: null, el: vid && vid.el || null };
+  if (vid.blob && !vid.busy) vid.step = 'done';
+  X.show(() => P('Video of the tree', 'فيديو الشجرة'), box => {
+    const v = vid;
+    if (!canRecord()) { box.append(el('p', { text: P('This browser cannot record video. Try Chrome on a computer, or Safari on an iPhone.', 'هذا المتصفح لا يستطيع تسجيل الفيديو. جرّب كروم على الحاسوب أو سفاري على الآيفون.') })); return; }
+    if (v.step === 'choose') {
+      const shape = (k, t1, t2) => { const b = btn(t1 + ' · ' + t2, () => { v.shape = k; X.repaint(); }, v.shape === k ? 'lead' : ''); b.setAttribute('aria-pressed', v.shape === k ? 'true' : 'false'); return b; };
+      box.append(el('p', { text: P('A short video that moves slowly across the tree on screen, close enough to read every name.', 'فيديو قصير يمرّ ببطء على الشجرة المعروضة، قريبًا بما يكفي لقراءة كل اسم.') }),
+        el('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' },
+          shape('wide', P('Wide', 'عريض'), P('For TV and YouTube', 'للتلفاز ويوتيوب')),
+          shape('tall', P('Tall', 'طولي'), P('For phones, Reels and TikTok', 'للهاتف وريلز وتيك توك'))),
+        el('div', { class: 'row' }, btn(P('Make the video', 'اصنع الفيديو'), () => makeVideo(), 'gilt')),
+        el('p', { class: 'muted', text: P('Keep this page open while it records. It takes about as long as the video.', 'أبقِ هذه الصفحة مفتوحة أثناء التسجيل. يستغرق تقريبًا مدة الفيديو نفسها.') }));
+      if (v.err) box.append(el('p', { class: 'err', text: v.err }));
+      return;
+    }
+    if (v.step === 'prep') { box.append(el('p', { text: P('Getting the tree ready… ', 'جارٍ تجهيز الشجرة… ') + Math.round(v.progress * 100) + '%' })); return; }
+    if (v.step === 'rec') {
+      if (v.live) { v.live.style.cssText = 'width:100%;height:auto;max-height:52vh;object-fit:contain;display:block;margin:0 auto;border:1px solid rgba(217,178,95,.5);border-radius:6px'; box.append(v.live); }
+      box.append(el('p', { text: P('Recording… ', 'جارٍ التسجيل… ') + Math.min(Math.round(v.sec), Math.round(v.total)) + ' / ' + Math.round(v.total) + P(' seconds', ' ثانية') }),
+        el('div', { class: 'row' }, btn(P('Stop', 'إيقاف'), () => { v.cancel = true; })));
+      return;
+    }
+    if (v.step === 'done' && v.blob) {
+      if (!v.el) v.el = el('video', { src: v.url, controls: true, playsinline: true, style: 'width:100%;max-height:52vh;background:#000;border-radius:6px' });
+      const file = (() => { try { return new File([v.blob], v.name, { type: v.blob.type }); } catch (e) { return null; } })();
+      const canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
+      box.append(v.el, el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap' },
+        canShare ? btn(P('Share', 'مشاركة'), () => { navigator.share({ files: [file] }).catch(() => {}); }, 'gilt') : null,
+        btn(P('Download', 'تنزيل'), () => FT.download(v.blob, v.name), canShare ? '' : 'gilt'),
+        btn(P('Make another', 'اصنع فيديو آخر'), () => { v.step = 'choose'; X.repaint(); })),
+        el('p', { class: 'muted', style: 'text-align:center', text: P('About ' + Math.round(v.total) + ' seconds.', 'حوالي ' + Math.round(v.total) + ' ثانية.') }));
+    }
+  });
+}
+async function makeVideo() {
+  const v = vid, L0 = FT.layout; if (!v || v.busy || !L0) return;
+  v.busy = true; v.err = ''; v.cancel = false; v.step = 'prep'; v.progress = 0; X.repaint();
+  try {
+    const W = L0.W, H = L0.H, wide = v.shape !== 'tall', FW = wide ? 1920 : 1080, FH = wide ? 1080 : 1920;
+    /* the whole height in the picture when that still reads well; a tall tree is crossed row by row instead */
+    /* a tall video fills the phone screen from top to bottom; a phone's browser can hold a smaller picture than a computer's */
+    const phone = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || /iPhone|iPad|Android/.test(navigator.userAgent);
+    let k = Math.max(Math.min(FH / H, wide ? 1 : 1.6), .6);
+    k = Math.min(k, 30000 / W, Math.sqrt((phone ? 16e6 : 40e6) / (W * H)));
+    const pw = Math.max(1, Math.round(W * k)), ph = Math.max(1, Math.round(H * k));
+    const poster = document.createElement('canvas'); poster.width = pw; poster.height = ph;
+    let shown = 0;
+    await FT.drawPoster(poster, f => { v.progress = f; if (performance.now() - shown > 150) { shown = performance.now(); X.repaint(); } });
+    /* where the camera goes: across, down a row, back across, with a pause at each end */
+    const mx = Math.max(0, pw - FW), cxOf = side => pw <= FW ? (pw - FW) / 2 : side ? mx : 0;
+    const rows = ph <= FH ? [(ph - FH) / 2] : (() => { const n = Math.ceil((ph - FH) / (FH * .8)) + 1, out = []; for (let i = 0; i < n; i++) out.push(Math.round((ph - FH) * i / (n - 1))); return out; })();
+    let dist = rows.length > 1 ? ph - FH : 0; dist += mx * rows.length;
+    const speed = dist ? Math.min(Math.max(dist / 50, 280), Math.max(dist / 8, 1)) : 1;
+    const segs = []; let cur = { x: cxOf(0), y: rows[0] };
+    const hold = d => segs.push({ d, a: cur, b: cur });
+    const move = to => { const d = Math.hypot(to.x - cur.x, to.y - cur.y); if (d < 1) return; segs.push({ d: Math.max(1.2, d / speed), a: cur, b: to, ease: true }); cur = to; };
+    hold(dist ? 1.6 : 6);
+    rows.forEach((y, r) => { if (r) { move({ x: cur.x, y }); hold(.4); } move({ x: cxOf(r % 2 === 0), y }); if (r < rows.length - 1) hold(.4); });
+    if (dist) hold(1.8);
+    const total = segs.reduce((t, q) => t + q.d, 0); v.total = total;
+    const glide = u => { const r = .14, top = 1 / (1 - r); return u < r ? .5 * top * u * u / r : u < 1 - r ? .5 * top * r + top * (u - r) : 1 - .5 * top * (1 - u) * (1 - u) / r; };
+    const at = t => { let s = 0; for (const q of segs) { if (t <= s + q.d) { const u = q.ease ? glide(Math.min(1, (t - s) / q.d)) : 0; return { x: q.a.x + (q.b.x - q.a.x) * u, y: q.a.y + (q.b.y - q.a.y) * u }; } s += q.d; } return cur; };
+    const out = document.createElement('canvas'); out.width = FW; out.height = FH;
+    const g = out.getContext('2d'), bg = FT.bgColor || '#050406';
+    const frame = p => {
+      g.fillStyle = bg; g.fillRect(0, 0, FW, FH);
+      const sx = Math.max(0, p.x), sy = Math.max(0, p.y), sw = Math.min(FW - (sx - p.x), pw - sx), sh = Math.min(FH - (sy - p.y), ph - sy);
+      if (sw > 0 && sh > 0) g.drawImage(poster, sx, sy, sw, sh, sx - p.x, sy - p.y, sw, sh);
+    };
+    frame(at(0));
+    const mime = VTYPES.find(t => MediaRecorder.isTypeSupported(t)) || '';
+    const stream = out.captureStream(30), rec = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: wide ? 12e6 : 10e6 }, mime ? { mimeType: mime } : {}));
+    const parts = []; rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+    const stopped = new Promise(r => { rec.onstop = r; });
+    v.live = out; v.step = 'rec'; v.sec = 0; X.repaint();
+    rec.start(500);
+    const t0 = performance.now(); let lastUi = 0;
+    await new Promise(res => {
+      const tick = now => {
+        const t = (now - t0) / 1000; frame(at(t)); v.sec = t;
+        if (now - lastUi > 500) { lastUi = now; X.repaint(); }
+        if (v.cancel || t >= total) { res(); return; }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await new Promise(r => setTimeout(r, 120));
+    rec.stop(); await stopped; stream.getTracks().forEach(t => t.stop());
+    v.live = null;
+    if (v.cancel) { v.step = 'choose'; return; }
+    const type = (rec.mimeType || mime || 'video/webm').split(';')[0], ext = /mp4/.test(type) ? 'mp4' : 'webm';
+    if (v.url) URL.revokeObjectURL(v.url);
+    v.blob = new Blob(parts, { type }); v.url = URL.createObjectURL(v.blob); v.el = null;
+    const title = String((LNG.ar && FT.tree.titleAr) || FT.tree.title || 'Family tree').replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'Family tree';
+    v.name = title + (LNG.ar ? ' فيديو' : ' video') + '.' + ext; v.step = 'done';
+  } catch (e) {
+    v.step = 'choose'; v.live = null; v.err = P('The video could not be made here. Try again, or try another browser.', 'تعذّر صنع الفيديو هنا. حاول مرة أخرى أو جرّب متصفحًا آخر.');
+  } finally { v.busy = false; X.repaint(); }
+}
+
+Object.assign(X, { card, openJourneys, slideshow, showOrder, treeVideo });
 FT.on('ui', today);
 FT.on('lang', () => { bar.dataset.sig = ''; today(); });
 FT.on('panel', id => { if (id === '#bdays') bdayButtons(); });

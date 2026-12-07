@@ -519,6 +519,30 @@ function paintInSteps() {
   };
   job.raf = requestAnimationFrame(step);
 }
+/* the whole poster drawn at a chosen scale into a canvas of that size, a band at a time with pauses between,
+   so the page stays responsive (used for the video of the tree) */
+function drawPoster(c, onStep) {
+  if (!tree || !L) return Promise.reject(new Error('empty'));
+  const cw = c.width, ch = c.height, x = c.getContext('2d'), W = L.W, H = L.H, n = Math.max(1, Math.ceil(cw * ch / 8e5));
+  let i = 0;
+  return new Promise((yes, no) => {
+    const step = () => {
+      if (!tree || !L) { no(new Error('empty')); return; }
+      const t0 = performance.now();
+      try {
+        do {
+          const py0 = Math.round(ch * i / n), py1 = Math.round(ch * (i + 1) / n), y0 = py0 * H / ch, y1 = py1 * H / ch;
+          x.save(); x.setTransform(cw / W, 0, 0, ch / H, 0, 0); x.beginPath(); x.rect(0, y0, W, y1 - y0); x.clip();
+          try { scene(x, { view: { x0: 0, y0, x1: W, y1 } }); } finally { x.restore(); }
+          i++;
+        } while (i < n && performance.now() - t0 < 14);
+      } catch (e) { no(e); return; }
+      if (onStep) onStep(i / n);
+      if (i < n) setTimeout(step, 0); else yes(c);
+    };
+    setTimeout(step, 0);
+  });
+}
 /* the stone, the gold swirl and the cracks behind everyone only change with the size and the colours, so they are kept */
 function backdropFor() {
   const key = [cv.width, cv.height, L.W, L.H, tree.theme, Object.keys(ART).join(), Math.round(L.focus.x), Math.round(L.focus.y), L.members.length, fontGen, JSON.stringify(L.emblems || [])].join('|');
@@ -2152,6 +2176,7 @@ function openPanel(id, typeName) {
   if (fresh || typeName) editing = !!typeName;
   /* some browsers keep the old field focused after a tap elsewhere; let go of it so the fields refill for the new choice */
   if (fresh && panel.contains(document.activeElement) && document.activeElement !== panel) document.activeElement.blur();
+  if (isPerson(id) && fresh) keepView = { id, treeId, zoom, mode: zoomMode };
   selected = id; armed = false; panel.hidden = false; fillPanel(); renderSoon();
   if (!selected) return;
   if (isPerson(id) && (fresh || album.id !== id)) loadAlbum(id);
@@ -2167,8 +2192,23 @@ function openPanel(id, typeName) {
 }
 function closePanel() {
   if (selected === '#admin' && codeDraft) { saveCode(); codeDraft = false; }
+  const kv = keepView; keepView = null;
   selected = null; panel.hidden = true; renderSoon(); hook('panel', null);
-  if (returnTo) { const r = returnTo; returnTo = null; setTimeout(() => showTree(r), 0); }
+  if (returnTo) { const r = returnTo; returnTo = null; setTimeout(() => showTree(r), 0); return; }
+  if (kv) requestAnimationFrame(() => requestAnimationFrame(() => stayOn(kv)));
+}
+/* After someone's profile closes (a photo added, Done pressed) the tree stays as it was: the same zoom, and that
+   person still on screen. If anything moved the view away while it was open, it comes back to them. */
+let keepView = null;
+function stayOn(kv) {
+  if (!tree || !L || stage.hidden || selected || treeId !== kv.treeId) return;
+  if (kv.mode === 'manual' && (zoomMode !== 'manual' || Math.abs(zoom - kv.zoom) > 1e-3)) { zoomMode = 'manual'; zoom = kv.zoom; render(); }
+  const m = L.members.find(k => k.id === kv.id); if (!m) return;
+  const sl = viewport.scrollLeft, st = viewport.scrollTop, sr = stage.getBoundingClientRect(), vr = viewport.getBoundingClientRect();
+  const vw = viewport.clientWidth, vh = viewport.clientHeight, ox = sr.left - vr.left + sl, oy = sr.top - vr.top + st;
+  const x0 = ox + m.x * zoom, y0 = oy + m.y * zoom, x1 = x0 + m.w * zoom, y1 = y0 + m.h * zoom;
+  if (x0 >= sl && x1 <= sl + vw && y0 >= st && y1 <= st + vh) return;
+  viewport.scrollLeft = (x0 + x1) / 2 - vw / 2; viewport.scrollTop = (y0 + y1) / 2 - vh / 2;
 }
 /* whose child someone is, when one of their parents married twice */
 function parentsChoice(id) {
@@ -2641,6 +2681,7 @@ window.FT = {
   get tree() { return tree; }, get me() { return me; }, get role() { return role; }, get members() { return members; }, get photos() { return photos; },
   get selected() { return selected; }, get secret() { return secret; }, get site() { return site; }, get layout() { return L; }, get geo() { return geo; },
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
+  drawPoster, get bgColor() { return (THEMES[tree && tree.theme] || THEMES.onyx).bg; },
   isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
   get editing() { return editing; }, get metas() { return rMetas || {}; }, photoOk, setMain, canFamily, treeOfAnchor,
   /* someone whose own family tree makes sense: married in, not shown here only as part of another tree's household, and not the main tree's own family */
