@@ -2461,6 +2461,19 @@ $('undo').onclick = () => {
   touch();
 };
 $('zin').onclick = () => setZoom(1.25); $('zout').onclick = () => setZoom(.8); $('zfit').onclick = () => setZoom(0);
+/* the mouse wheel zooms the tree in and out around the pointer (a trackpad pinch too);
+   Shift + wheel or a sideways swipe still moves the tree, as does dragging it */
+viewport.addEventListener('wheel', e => {
+  if (!L || !tree || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+  const z = clamp(zoom * Math.exp(-clamp(dy, -240, 240) * (e.ctrlKey ? .01 : .0016)), .1, MAXZ);
+  if (Math.abs(z - zoom) < 1e-4) return;
+  const r0 = stage.getBoundingClientRect(), fx = (e.clientX - r0.left) / Math.max(1, r0.width), fy = (e.clientY - r0.top) / Math.max(1, r0.height);
+  zoomMode = 'manual'; zoom = z; render();
+  const r1 = stage.getBoundingClientRect();
+  viewport.scrollLeft += r1.left + fx * r1.width - e.clientX; viewport.scrollTop += r1.top + fy * r1.height - e.clientY;
+}, { passive: false });
 $('save').onclick = () => savePicture(false);
 $('shot-qr').addEventListener('change', () => { try { localStorage.setItem(QR_KEY, $('shot-qr').checked ? 'on' : 'off'); } catch (e) {} $('shot').close(); savePicture(lastPrint); });
 $('bk-save').onclick = makeBackup;

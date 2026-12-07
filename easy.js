@@ -191,7 +191,7 @@ function openHelp() {
   helpD.textContent = '';
   const steps = [
     [P('Tap a picture', 'اضغط على أي صورة'), P('to see that person: their birthday, where they live, their family and stories.', 'لرؤية ذلك الشخص: عيد ميلاده ومكان سكنه وعائلته وحكاياته.')],
-    [P('Use + and −', 'استخدم + و −'), P('to make the tree bigger or smaller. On a phone you can also pinch with two fingers.', 'لتكبير الشجرة أو تصغيرها. على الهاتف يمكنك أيضًا استخدام إصبعين.')],
+    [P('Roll the mouse wheel', 'أدِر عجلة الفأرة'), P('over the tree to zoom in and out where the pointer is, or use + and −. Hold and drag to move around. On a phone, pinch with two fingers.', 'فوق الشجرة للتكبير والتصغير حيث يكون المؤشر، أو استخدم + و −. اضغط واسحب للتنقل. على الهاتف استخدم إصبعين.')],
     [P('Find someone', 'البحث عن شخص'), P('lets you type a name and jump straight to them.', 'تتيح لك كتابة اسم والانتقال إليه مباشرة.')],
     [P('Edit mode', 'وضع التعديل'), P('lets you tap anyone and add a brother, sister, child, husband or wife, parents, a pet or a friend right away.', 'يتيح لك الضغط على أي شخص وإضافة أخ أو أخت أو ابن أو زوج أو الوالدين أو حيوان أليف أو صديق مباشرة.')],
     [P('More', 'المزيد'), P('has birthdays, family news, recipes, the map and the slideshow.', 'فيه أعياد الميلاد وأخبار العائلة والأطباق والخريطة وعرض الصور.')],
