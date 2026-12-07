@@ -1021,12 +1021,23 @@ function kinRole(id) {
   const r = KIN.relate(kinG, star, id);
   return r ? r.arLabel : '';
 }
-/* where the main person and their husband or wife stand, across the picture */
+/* who stands in the middle of the tree: the signed-in relative's own profile, with their husband or wife;
+   for anyone else (or a tree they are not in), the main person of the family */
+function centerIds() {
+  const P = tree.people, out = [];
+  if (me && isIn()) { const mine = Object.keys(P).find(id => P[id] && P[id].owner === me.uid && id.indexOf('m_') !== 0 && !P[id].pet); if (mine) out.push(mine); }
+  const f = Object.keys(P).find(id => P[id] && P[id].featured); if (f && !out.includes(f)) out.push(f);
+  return out;
+}
+const mateOf = id => { const P = tree.people; return (P[id] && P[id].partner) || Object.keys(P).find(k => P[k] && P[k].partner === id) || null; };
+/* where that person and their husband or wife stand, across the picture */
 function starX(q) {
-  const P = tree.people, st = Object.keys(P).find(id => P[id] && P[id].featured), m = st && q.members.find(x => x.id === st);
-  if (!m) return null;
-  const pm = P[st].partner && q.members.find(x => x.id === P[st].partner);
-  return pm ? (m.cx + pm.cx) / 2 : m.cx;
+  for (const st of centerIds()) {
+    const m = q.members.find(x => x.id === st); if (!m) continue;
+    const mt = mateOf(st), pm = mt && q.members.find(x => x.id === mt);
+    return pm ? (m.cx + pm.cx) / 2 : m.cx;
+  }
+  return null;
 }
 /* always keep the main couple in the middle of the picture: widen it on the shorter side */
 function centerOnStar(q) {
@@ -1146,12 +1157,14 @@ function layoutOne(skip) {
     dated.forEach((x, k) => { out[x.i] = sorted[k].id; });
     return out;
   };
-  /* the main person (with their husband or wife) stands in the middle of their brothers and sisters: the others keep
+  /* the person in the middle (with their husband or wife) stands in the middle of their brothers and sisters: the others keep
      their order, oldest to youngest, split so that both sides are as wide as each other */
-  const star = Object.keys(P).find(id => P[id] && P[id].featured);
+  const star = centerIds().find(id => P[id]);
+  /* is that person anywhere in this block: in the couple, among their children, or their brothers and sisters */
+  const holds = b => b.core.members.some(m => m.id === star) || b.core.kids.some(holds) || b.sibs.some(holds);
   const starMiddle = c => {
-    if (!star || c.members[2] || c.kids.length < 3) return;
-    const i = c.kids.findIndex(b => b.core.members.some(m => m.id === star)); if (i < 0) return;
+    if (!star || c.members[2] || c.kids.length < 2) return;
+    const i = c.kids.findIndex(holds); if (i < 0) return;
     const f = c.kids[i], others = c.kids.filter((_, j) => j !== i), fc = f.coreOff + f.core.subW / 2, total = span(c.kids);
     let best = i, bd = Infinity;
     for (let k = 0, lw = 0; k <= others.length; lw += k < others.length ? others[k].subW + SG : 0, k++) {
@@ -1316,6 +1329,28 @@ function brush(c, x0, y0, x1, y1, w, rnd) {
   c.globalAlpha = a0;
 }
 /* a frame painted with four brush strokes that run a little past the corners */
+/* the frame of a picture: a polished gold border, lit from the top left, with mitred corners, then a black band and
+   a fine gold line around the photo. Drawn only around the photo, never over it */
+function cleanFrame(c, x, y, w, h, b) {
+  const g = b * .52, x1 = x + w, y1 = y + h, t = b - 1.9;
+  c.save();
+  const ring = new Path2D(); ring.rect(x, y, w, h); ring.rect(x + b, y + b, w - 2 * b, h - 2 * b);
+  c.fillStyle = '#070605'; c.fill(ring, 'evenodd');
+  const band = new Path2D(); band.rect(x, y, w, h); band.rect(x + g, y + g, w - 2 * g, h - 2 * g);
+  c.fillStyle = metal(c, x, y, x1, y1); c.fill(band, 'evenodd');
+  const side = (pts, col) => { c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath(); c.fillStyle = col; c.fill(); };
+  side([[x, y], [x1, y], [x1 - g, y + g], [x + g, y + g]], 'rgba(255,246,214,.32)');
+  side([[x, y], [x + g, y + g], [x + g, y1 - g], [x, y1]], 'rgba(255,246,214,.14)');
+  side([[x1, y], [x1, y1], [x1 - g, y1 - g], [x1 - g, y + g]], 'rgba(0,0,0,.18)');
+  side([[x, y1], [x + g, y1 - g], [x1 - g, y1 - g], [x1, y1]], 'rgba(0,0,0,.32)');
+  c.lineWidth = .8; c.strokeStyle = 'rgba(0,0,0,.4)'; c.beginPath();
+  [[x, y, 1, 1], [x1, y, -1, 1], [x, y1, 1, -1], [x1, y1, -1, -1]].forEach(q => { c.moveTo(q[0], q[1]); c.lineTo(q[0] + q[2] * g, q[1] + q[3] * g); }); c.stroke();
+  c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,.9)'; c.strokeRect(x - .5, y - .5, w + 1, h + 1);
+  c.lineWidth = .8; c.strokeStyle = 'rgba(255,242,205,.6)'; c.strokeRect(x + .9, y + .9, w - 1.8, h - 1.8);
+  c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeRect(x + g + .4, y + g + .4, w - 2 * g - .8, h - 2 * g - .8);
+  c.lineWidth = Math.max(1.1, b * .14); c.strokeStyle = metal(c, x, y, x1, y1); c.strokeRect(x + t, y + t, w - 2 * t, h - 2 * t);
+  c.restore();
+}
 function brushFrame(c, x, y, w, h, b, rnd) {
   const o = b * .45, m = b / 2;
   brush(c, x - o, y + m, x + w + o, y + m, b, rnd); brush(c, x + w - m, y - o, x + w - m, y + h + o, b, rnd);
@@ -1399,7 +1434,7 @@ function member(c, m) {
   /* one soft shadow per frame; the brush strokes themselves stay sharp, which also keeps drawing quick */
   c.save(); c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = m.feat ? 26 : 16; c.fillStyle = '#080706'; c.fillRect(x + b * .4, y + b * .4, w - b * .8, h - b * .8); c.restore();
   portrait(c, m, p, x + b, y + b, w - 2 * b, h - 2 * b);
-  c.fillStyle = leaf(c); brushFrame(c, x, y, w, h, b, rnd);
+  cleanFrame(c, x, y, w, h, b);
   c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 1; c.strokeRect(x + b - .5, y + b - .5, w - 2 * b + 1, h - 2 * b + 1);
   if (p.dead) mourning(c, x, y, w, h);
 

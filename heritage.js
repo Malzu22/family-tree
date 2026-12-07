@@ -7,7 +7,8 @@
 
 /* width over height of each piece, as cut */
 const KINDS = {
-  shrine: { a: 1.926 },
+  /* the shrine of Imam Hussein takes the highest free place, near the top of the tree */
+  shrine: { a: 1.926, top: true },
   gate: { a: 1.873 },
   lam: { a: 1.257 },
   zig: { a: 2.076 },
@@ -47,21 +48,21 @@ function place(L, cardH, ring) {
   };
   const edge = 40, out = [], ch = cardH || 172, spread = Math.max(340, Math.sqrt(L.W * L.H) * .25);
   const fit = (kind, hMax, hMin, apart, limitClear) => {
-    const K = KINDS[kind];
+    const K = KINDS[kind]; let best = null;
     for (let h = hMax; h >= hMin; h -= 10) {
-      const w = h * K.a; let best = null;
+      const w = h * K.a; if (!K.top) best = null;
       for (let b = edge; b + h <= L.H - edge; b += 12) for (let a = edge; a + w <= L.W - edge; a += 12) {
         if (busy(a, b, w, h)) continue;
         const cx = a + w / 2, cy = b + h / 2;
         const far = out.length ? Math.min(...out.map(e => Math.hypot(e.x + e.w / 2 - cx, e.y + e.h / 2 - cy))) : 2000;
         if (far < apart) continue;
         let cl = 0; while (cl < limitClear && !busy(a - cl - 12, b - cl - 12, w + cl * 2 + 24, h + cl * 2 + 24)) cl += 12;
-        const score = cl * 3 + Math.min(far, 900) - Math.abs(cx - L.W / 2) * .04;
+        const score = cl * 3 + Math.min(far, 900) - Math.abs(cx - L.W / 2) * .04 + (K.top ? h * 4 - cy / L.H * 900 : 0);
         if (!best || score > best.score) best = { x: a, y: b, w, h, score };
       }
-      if (best) return { kind, x: best.x, y: best.y, w: best.w, h: best.h };
+      if (best && !K.top) return { kind, x: best.x, y: best.y, w: best.w, h: best.h };
     }
-    return null;
+    return best ? { kind, x: best.x, y: best.y, w: best.w, h: best.h } : null;
   };
   ['shrine', 'gate', 'lam', 'zig'].forEach(k => { const e = fit(k, Math.round(ch * 1.1), Math.round(ch * .62), spread, 84); if (e) out.push(e); });
   ['cuneL', 'cuneR'].forEach(k => { const e = fit(k, Math.round(ch * .5), Math.round(ch * .34), Math.max(220, spread * .6), 36); if (e) out.push(e); });
