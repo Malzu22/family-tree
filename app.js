@@ -440,7 +440,7 @@ function render() {
   stage.hidden = false;
   const t0 = performance.now();
   L = layout();
-  L.emblems = window.FTH ? FTH.place(L, CARD.h) : [];
+  L.emblems = window.FTH ? FTH.place(L, CARD.h, ART.ring) : [];
   const t1 = performance.now();
   const vw = Math.max(200, viewport.clientWidth - 32), vh = Math.max(200, viewport.clientHeight - 32);
   if (zoomMode === 'fit') { const zf = Math.min(1, vw / L.W), zc = Math.min(zf, vh / L.H); zoom = Math.max(zc, Math.min(zf, .62)); }
@@ -1021,9 +1021,31 @@ function kinRole(id) {
   const r = KIN.relate(kinG, star, id);
   return r ? r.arLabel : '';
 }
+/* where the main person and their husband or wife stand, across the picture */
+function starX(q) {
+  const P = tree.people, st = Object.keys(P).find(id => P[id] && P[id].featured), m = st && q.members.find(x => x.id === st);
+  if (!m) return null;
+  const pm = P[st].partner && q.members.find(x => x.id === P[st].partner);
+  return pm ? (m.cx + pm.cx) / 2 : m.cx;
+}
+/* always keep the main couple in the middle of the picture: widen it on the shorter side */
+function centerOnStar(q) {
+  const cx = starX(q); if (cx == null) return q;
+  const half = Math.max(cx, q.W - cx), W = Math.round(2 * half), dx = Math.round(W / 2 - cx);
+  if (W - q.W < 2) return q;
+  q.members.forEach(m => { m.x += dx; m.cx += dx; m.px += dx; });
+  q.notes.forEach(n => { n.x += dx; });
+  q.leaves.forEach(f => { f.x += dx; });
+  q.joints.forEach(j => { j[0] += dx; });
+  (q.bars || []).forEach(b => { b.l += dx; b.r += dx; });
+  (q.posts || []).forEach(b => { b.x += dx; });
+  const wire = new Path2D(); wire.addPath(q.wire, new DOMMatrix([1, 0, 0, 1, dx, 0])); q.wire = wire;
+  q.W = W; q.title = Object.assign({}, q.title, { x: (W - q.title.w) / 2 }); q.focus = { x: W / 2, y: q.focus.y };
+  return q;
+}
 function layout() {
   const secs = tree.sections || [];
-  if (!secs.length) return layoutOne();
+  if (!secs.length) return centerOnStar(layoutOne());
   const saved = tree, main = layoutOne();
   const parts = secs.map(x => { tree = Object.assign({}, saved, { rootId: x.root, sections: [], title: x.title, titleAr: x.titleAr }); try { return layoutOne(x.anchor ? [x.anchor] : []); } finally { tree = saved; } });
   kinG = null;
@@ -1031,7 +1053,7 @@ function layout() {
      wrapping onto more rows as the family grows. Our tree stays in the middle. A numbered gold medal on that person
      and on the family's title shows which family is whose, without lines crossing the tree. */
   const box = q => { const xs = q.members.map(m => m.x).concat([q.title.x]), xe = q.members.map(m => m.x + m.w).concat([q.title.x + q.title.w]); return { l: Math.min(...xs), r: Math.max(...xe) }; };
-  const mb = box(main), mid = (mb.l + mb.r) / 2, GAPX = 56, GAPY = 30;
+  const mb = box(main), sx0 = starX(main), mid = sx0 != null ? sx0 : (mb.l + mb.r) / 2, GAPX = 56, GAPY = 30;
   const items = parts.map((q, i) => { const x = secs[i], a1 = main.members.find(m => m.id === x.anchor), b = box(q); return { q, x, a1, b, w: b.r - b.l, want: a1 ? a1.cx : mid, n: 0 }; })
     .sort((u, v) => u.want - v.want);
   items.forEach((it, i) => { it.n = i + 1; });
@@ -1124,11 +1146,26 @@ function layoutOne(skip) {
     dated.forEach((x, k) => { out[x.i] = sorted[k].id; });
     return out;
   };
+  /* the main person (with their husband or wife) stands in the middle of their brothers and sisters: the others keep
+     their order, oldest to youngest, split so that both sides are as wide as each other */
+  const star = Object.keys(P).find(id => P[id] && P[id].featured);
+  const starMiddle = c => {
+    if (!star || c.members[2] || c.kids.length < 3) return;
+    const i = c.kids.findIndex(b => b.core.members.some(m => m.id === star)); if (i < 0) return;
+    const f = c.kids[i], others = c.kids.filter((_, j) => j !== i), fc = f.coreOff + f.core.subW / 2, total = span(c.kids);
+    let best = i, bd = Infinity;
+    for (let k = 0, lw = 0; k <= others.length; lw += k < others.length ? others[k].subW + SG : 0, k++) {
+      const d = Math.abs(lw + fc - total / 2) + Math.abs(k - i) * .01;
+      if (d < bd) { bd = d; best = k; }
+    }
+    c.kids = others.slice(0, best).concat([f], others.slice(best));
+  };
   const block = (id, depth) => {
     const c = unit(id); c.depth = depth; rowH[depth] = Math.max(rowH[depth] || 0, c.unitH);
     /* children of the second marriage stand on that side */
     const two = !!c.members[2], kidsIn = two ? byAge(P[id].kids.filter(k => P[k] && P[k].half)).concat(byAge(P[id].kids.filter(k => !(P[k] && P[k].half)))) : byAge(P[id].kids);
     kidsIn.forEach(k => { if (ok(k)) c.kids.push(block(k, depth + 1)); });
+    starMiddle(c);
     c.kidsW = span(c.kids); c.subW = Math.max(c.unitW, c.kidsW);
     const left = [], right = [], q = c.members[1], uo = (c.subW - c.unitW) / 2;
     /* half brothers and sisters go furthest out, under the parent's other marriage */
@@ -1254,7 +1291,7 @@ function layoutOne(skip) {
 /* ---------- painting ---------- */
 /* ---------- painting style: gold leaf and kintsugi cracks on black stone, taken from the family's zodiac painting ---------- */
 const ART = {};
-['paper', 'gold', 'enso'].forEach(k => { const im = new Image(); im.onload = () => { ART[k] = im; if (k === 'gold') ART.silver = greyOf(im); renderSoon(); }; im.src = 'art/' + k + '.webp'; });
+['paper', 'gold', 'enso', 'stone', 'ring', 'em-shrine', 'em-gate', 'em-lam', 'em-zig', 'em-cuneL', 'em-cuneR'].forEach(k => { const im = new Image(); im.onload = () => { ART[k] = im; if (k === 'gold') ART.silver = greyOf(im); renderSoon(); }; im.src = 'art/' + k + '.webp'; });
 function greyOf(im) {
   const cv2 = document.createElement('canvas'); cv2.width = im.naturalWidth; cv2.height = im.naturalHeight;
   const g = cv2.getContext('2d'); g.drawImage(im, 0, 0);
@@ -1345,8 +1382,15 @@ function portrait(c, m, p, x, y, w, h) {
   }
   c.restore();
 }
+/* a soft dark halo under writing, so names stay clear where the gold ring passes behind them */
+function halo(c, on) {
+  if (!on) { c.shadowColor = 'transparent'; c.shadowBlur = 0; return; }
+  const t = c.getTransform(); c.shadowColor = 'rgba(0,0,0,.95)'; c.shadowBlur = 7 * Math.hypot(t.a, t.b); c.shadowOffsetX = c.shadowOffsetY = 0;
+}
 function textRows(c, rows, cx, y) {
-  rows.forEach(r => { font(c, 500, r.size, FS, r.italic); c.fillStyle = T[r.col]; r.lines.forEach(l => { c.fillText(l, cx, y); y += r.lh; }); y += 3; });
+  c.save(); halo(c, true);
+  rows.forEach(r => { font(c, 500, r.size, FS, r.italic); c.fillStyle = T[r.col]; r.lines.forEach(l => { c.fillText(l, cx, y); c.fillText(l, cx, y); y += r.lh; }); y += 3; });
+  c.restore();
   return y;
 }
 function member(c, m) {
@@ -1436,7 +1480,9 @@ function scene(c, o) {
   L.leaves.forEach(f => { if (seen(f.x, f.y, 0, 0, 60)) goldLeaf(c, f.x, f.y, f.ang, f.s); });
   c.save(); c.fillStyle = leaf(c); L.joints.forEach(j => { if (seen(j[0], j[1], 0, 0, 40)) fleck(c, j[0], j[1], j[2] * 1.1, rnd); }); c.restore();
   c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 500, 15, FS, !LNG.ar); c.fillStyle = T.role;
+  c.save(); halo(c, true);
   L.notes.forEach(n => { if (!seen(n.x, n.y, 0, 0, n.max + 40)) return; const t = c.measureText(n.text).width <= n.max ? n.text : n.short && c.measureText(n.short).width <= n.max ? n.short : ''; if (t) c.fillText(t, n.x, n.y); });
+  c.restore();
   /* the main person sits inside the ensō from the painting */
   if (ART.enso) L.members.filter(m => m.feat).forEach(m => { const d = m.ph * 1.4; c.save(); c.drawImage(ART.enso, m.cx - d / 2, m.py + m.ph * .5 - d / 2, d, d); c.restore(); });
   L.members.forEach(m => { if (seen(m.x, m.y, m.w, m.h, 80)) member(c, m); });
@@ -1444,24 +1490,39 @@ function scene(c, o) {
 }
 /* the stone ground behind the whole family */
 function backdrop(c, W, H) {
-  const rnd = mulberry(9173 + L.members.length * 131);
+  const rnd = mulberry(9173 + L.members.length * 131), grey = T === THEMES.silver;
   c.fillStyle = T.bg; c.fillRect(0, 0, W, H);
+  const glow = () => {
+    const g = c.createRadialGradient(L.focus.x, L.focus.y, 0, L.focus.x, L.focus.y, Math.max(W, H) * .62);
+    g.addColorStop(0, 'rgba(' + T.glow + ',.16)'); g.addColorStop(.5, 'rgba(' + T.glow + ',.05)'); g.addColorStop(1, 'rgba(' + T.glow + ',0)');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+  };
+  /* Mohammed's design: dark stone, one great ring of gold around the family, gold cracks in the corners,
+     and the emblems of Karbala, Babylon and Assyria in the empty places */
+  if (ART.stone && ART.ring) {
+    const s = Math.sqrt(W * H / (1653 * 952));
+    c.save(); const pat = c.createPattern(ART.stone, 'repeat');
+    try { pat.setTransform(new DOMMatrix().scale(s)); } catch (e) {}
+    if (T !== THEMES.onyx) c.globalCompositeOperation = 'soft-light';
+    c.fillStyle = pat; c.fillRect(0, 0, W, H); c.restore();
+    if (T !== THEMES.onyx) glow();
+    c.save(); if (grey) c.filter = 'grayscale(1) brightness(1.12)';
+    c.globalAlpha = .92; c.drawImage(ART.ring, 0, 0, W, H);
+    if (window.FTH) (L.emblems || []).forEach(e => FTH.draw(c, e, ART['em-' + e.kind], .92));
+    c.restore();
+    return;
+  }
   if (ART.paper) {
     c.save(); const pat = c.createPattern(ART.paper, 'repeat');
     try { pat.setTransform(new DOMMatrix().scale(1.7)); } catch (e) {}
     if (T !== THEMES.onyx) c.globalCompositeOperation = 'soft-light'; else c.globalAlpha = .75;
     c.fillStyle = pat; c.fillRect(0, 0, W, H); c.restore();
   }
-  const g = c.createRadialGradient(L.focus.x, L.focus.y, 0, L.focus.x, L.focus.y, Math.max(W, H) * .62);
-  g.addColorStop(0, 'rgba(' + T.glow + ',.16)'); g.addColorStop(.5, 'rgba(' + T.glow + ',.05)'); g.addColorStop(1, 'rgba(' + T.glow + ',0)');
-  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  glow();
   /* one great brushed swirl of gold behind the whole family */
   if (ART.enso) { c.save(); c.globalAlpha = .36; c.drawImage(ART.enso, W * .03, H * .07, W * .94, H * .88); c.restore(); }
-  /* faint emblems of Iraq, Karbala and Najaf in the empty spaces */
-  if (window.FTH) (L.emblems || []).forEach(e => FTH.draw(c, e, T.role || '#d9b25f', HERITAGE_ALPHA));
   painted(c, W, H, rnd);
 }
-const HERITAGE_ALPHA = .3;
 /* the line from someone who married in to their own parents: rounded corners, a dark edge so the branches it crosses
    look cut where it passes, gold leaf with a soft dash, and the family's medal where it arrives */
 function familyLink(c, k) {

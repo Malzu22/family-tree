@@ -120,10 +120,10 @@ function drawView(id) {
 /* ---------- the toolbar: Find, and a quieter set of buttons ---------- */
 const find = el('button', { class: 'tool', id: 'find-btn', type: 'button', text: 'Find someone', onclick: () => { if (FT.tree) FT.openPanel('#find', true); } });
 $('more').before(find);
-const home = el('button', { class: 'tool gilt', id: 'home-tree', type: 'button', onclick: () => FT.showTree('tree') }); home.hidden = true;
+const home = el('button', { class: 'tool lead', id: 'home-tree', type: 'button', onclick: () => FT.showTree('tree') }); home.hidden = true;
 $('undo').before(home);
 /* the whole family, every tree together, one tap from anywhere; while it is on screen the button above takes you back */
-const allB = el('button', { class: 'tool gilt', id: 'all-btn', type: 'button', onclick: () => { if (FT.tree && FT.treeId !== FT.ALL) FT.showTree(FT.ALL); } }); allB.hidden = true;
+const allB = el('button', { class: 'tool lead', id: 'all-btn', type: 'button', onclick: () => { if (FT.tree && FT.treeId !== FT.ALL) FT.showTree(FT.ALL); } }); allB.hidden = true;
 home.before(allB);
 /* edit mode: tap a person, then choose what to add next to them */
 const quickB = el('button', { class: 'tool', id: 'quick-btn', type: 'button', 'aria-pressed': 'false', onclick: () => { FT.setQuick(!FT.quick); } }); quickB.hidden = true;
