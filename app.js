@@ -26,7 +26,7 @@ let T = THEMES.onyx;
 const A = alpha => 'rgba(' + T.a + ',' + alpha + ')';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mctx = document.createElement('canvas').getContext('2d');
-const cv = $('cv'), stage = $('stage'), hits = $('hits'), viewport = $('viewport'), panel = $('panel');
+let cv = $('cv'); const stage = $('stage'), hits = $('hits'), viewport = $('viewport'), panel = $('panel');
 
 /* ---------- state ---------- */
 let tree = null, photos = {}, L = null, zoom = 1, zoomMode = 'fit', selected = null, undo = [];
@@ -423,7 +423,7 @@ function buildHits() {
 }
 /* Drawing the whole family is the slow part, so it only happens when something on the picture changed:
    opening a person, a dialog, or an echo of our own save leaves the picture as it is. */
-let phoneOpen = true, paintedSig = '', paintLater = 0, paintDue = false, laterT = 0, laterFirst = 0, fontGen = 0, bgCache = null;
+let phoneOpen = true, paintedSig = '', paintLater = 0, laterT = 0, laterFirst = 0, fontGen = 0, bgCache = null;
 function sceneSig() {
   const ids = L.members.map(m => m.id);
   return JSON.stringify(L) + '|' + JSON.stringify(tree) + '|' + (LNG.ar ? 1 : 0) + Object.keys(ART).join() + fontGen + '|' + ids.map(id => { const ph = photos[id]; return ph && ph.img ? ph.at : ''; }).join();
@@ -459,20 +459,17 @@ function render() {
   zoom = clamp(zoom, .1, MAXZ);
   stage.style.width = Math.round(L.W * zoom) + 'px'; stage.style.height = Math.round(L.H * zoom) + 'px';
   if (lookAt) { viewport.scrollLeft = Math.max(0, lookAt.x * zoom - viewport.clientWidth / 2); viewport.scrollTop = Math.max(0, lookAt.y * zoom - viewport.clientHeight * .4); }
-  let k = zoom * (window.devicePixelRatio || 1);
-  if (L.W * k * L.H * k > 10e6) k = Math.sqrt(10e6 / (L.W * L.H));
-  const cw = Math.round(L.W * k), ch = Math.round(L.H * k), sig = sceneSig(), same = sig === paintedSig, sameSize = cw === cv.width && ch === cv.height;
+  const [cw, ch] = baseSize(), sig = sceneSig(), same = sig === paintedSig, sameSize = cw === cv.width && ch === cv.height;
   let t2 = performance.now();
   if (!same || !sameSize) {
-    if (same && !paintDue && cv.width > 1) {
+    if (same && cv.width > 1) {
       /* only the size changed: a little smaller (a side panel opening) looks just as good from the sharper picture
          already drawn; otherwise the picture is stretched at once and drawn sharp when zooming pauses */
-      if (cw <= cv.width && cw * 1.5 >= cv.width) { buildHits(); sharpen(); return; }
-      clearTimeout(paintLater); paintLater = setTimeout(() => { paintLater = 0; paintDue = true; renderSoon(); }, 300);
-      sharp.hidden = true; buildHits(); return;
+      if (cw <= cv.width && cw * 1.5 >= cv.width) { stopTiles(); clearTimeout(paintLater); paintLater = 0; buildHits(); sharpen(); return; }
+      if (!tiles || tiles.cw !== cw || tiles.ch !== ch) { clearTimeout(paintLater); paintLater = setTimeout(() => { paintLater = 0; paintInSteps(); }, 250); }
+      buildHits(); sharpen(); return;
     }
-    paintDue = false;
-    clearTimeout(paintLater); paintLater = 0;
+    stopTiles(); clearTimeout(paintLater); paintLater = 0;
     if (!sameSize) { cv.width = cw; cv.height = ch; }
     baseK = cv.width / L.W;
     const c = cv.getContext('2d'); c.save(); c.setTransform(cv.width / L.W, 0, 0, cv.height / L.H, 0, 0);
@@ -483,6 +480,43 @@ function render() {
   }
   buildHits(); const t3 = performance.now(); sharpen(); if (window.__ftPerf && !sharp.hidden) sharp.getContext('2d').getImageData(0, 0, 1, 1); const t4 = performance.now();
   if (window.__ftPerf) window.__ftPerf.push({ layout: t1 - t0, scene: same && sameSize ? 0 : t2 - t1, hits: t3 - t2, sharp: t4 - t3, px: cv.width * cv.height, painted: !(same && sameSize) });
+}
+function baseSize() {
+  let k = zoom * (window.devicePixelRatio || 1);
+  if (L.W * k * L.H * k > 10e6) k = Math.sqrt(10e6 / (L.W * L.H));
+  return [Math.round(L.W * k), Math.round(L.H * k)];
+}
+/* After zooming, the whole poster is drawn again at the new size. That takes a moment, so it is drawn a band at a time
+   between frames into a spare picture and swapped in when done: zooming and dragging never wait for it. */
+let tiles = null;
+function stopTiles() { if (tiles) { cancelAnimationFrame(tiles.raf); tiles = null; } }
+function paintInSteps() {
+  if (!tree || !L || stage.hidden) return;
+  const [cw, ch] = baseSize(), sig = paintedSig;
+  if (cw === cv.width && ch === cv.height) { stopTiles(); return; }
+  if (tiles && tiles.cw === cw && tiles.ch === ch) return;
+  stopTiles();
+  const next = document.createElement('canvas'); next.width = cw; next.height = ch;
+  const c = next.getContext('2d'), n = Math.max(1, Math.ceil(cw * ch / 8e5)), job = tiles = { raf: 0, cw, ch };
+  let i = 0;
+  const step = () => {
+    if (tiles !== job) return;
+    const t0 = performance.now();
+    do {
+      /* bands end on whole pixels, so no seam shows where two meet */
+      const py0 = Math.round(ch * i / n), py1 = Math.round(ch * (i + 1) / n), y0 = py0 * L.H / ch, y1 = py1 * L.H / ch;
+      c.save(); c.setTransform(cw / L.W, 0, 0, ch / L.H, 0, 0); c.beginPath(); c.rect(0, y0, L.W, y1 - y0); c.clip();
+      try { scene(c, { view: { x0: 0, y0, x1: L.W, y1 } }); } finally { c.restore(); }
+      i++;
+    } while (i < n && performance.now() - t0 < 10);
+    if (i < n) { job.raf = requestAnimationFrame(step); return; }
+    tiles = null;
+    const [w2, h2] = baseSize();
+    if (w2 !== cw || h2 !== ch || paintedSig !== sig) return;
+    next.id = 'cv'; cv.replaceWith(next); cv = next; baseK = cw / L.W;
+    sharpen();
+  };
+  job.raf = requestAnimationFrame(step);
 }
 /* the stone, the gold swirl and the cracks behind everyone only change with the size and the colours, so they are kept */
 function backdropFor() {
@@ -499,8 +533,8 @@ function backdropFor() {
    A second, small picture is drawn over just the part on screen at full sharpness, and redrawn after scrolling or pinching. */
 const MAXZ = 3;
 const sharp = document.createElement('canvas'); sharp.className = 'sharp'; sharp.hidden = true; sharp.setAttribute('aria-hidden', 'true'); stage.insertBefore(sharp, hits);
-let baseK = 0, sharpTimer = 0;
-function sharpSoon() { clearTimeout(sharpTimer); sharpTimer = setTimeout(sharpen, 120); }
+let baseK = 0, sharpTimer = 0, sharpBox = null;
+function sharpSoon() { if (wheelRest) return; clearTimeout(sharpTimer); sharpTimer = setTimeout(sharpen, 120); }
 function sharpen() {
   clearTimeout(sharpTimer); sharpTimer = 0;
   if (!tree || !L || stage.hidden) { sharp.hidden = true; return; }
@@ -515,7 +549,7 @@ function sharpen() {
   const x = l - sr.left, y = t - sr.top, w = r - l, h = b - t;
   let k = s; if (w * h * k * k > 10e6) k = Math.sqrt(10e6 / (w * h));
   sharp.width = Math.max(1, Math.round(w * k)); sharp.height = Math.max(1, Math.round(h * k));
-  sharp.style.left = x + 'px'; sharp.style.top = y + 'px'; sharp.style.width = w + 'px'; sharp.style.height = h + 'px';
+  sharp.style.left = x + 'px'; sharp.style.top = y + 'px'; sharp.style.width = w + 'px'; sharp.style.height = h + 'px'; sharpBox = { x: x / zoom, y: y / zoom, w: w / zoom, h: h / zoom };
   const c = sharp.getContext('2d'); c.setTransform(zoom * k, 0, 0, zoom * k, -x * k, -y * k);
   scene(c, { view: { x0: x / zoom, y0: y / zoom, x1: (x + w) / zoom, y1: (y + h) / zoom } }); sharp.hidden = false;
 }
@@ -595,6 +629,13 @@ function treeList() {
     .map(k => ({ id: k, title: rMetas[k].title || 'Family Tree', titleAr: rMetas[k].titleAr || '', anchor: rMetas[k].anchor || null, has: id => !!(rMetas[k].links || {})[id] }));
 }
 /* switch to another family tree, after anything waiting to be saved has gone */
+/* the admin renames a family, in English and Arabic, from the list of family trees */
+function renameTree(id, title, titleAr) {
+  if (!isAdmin() || !rMetas || !rMetas[id]) { deny(); return Promise.reject({ code: 'permission-denied' }); }
+  const t = str(title, 48) || rMetas[id].title || 'Family Tree', a = str(titleAr, 48);
+  if (id === treeId && tree) { change(() => { tree.title = t; tree.titleAr = a; }); return save(); }
+  return be.commit([{ op: 'merge', path: 'meta/' + id, data: { title: t, titleAr: a } }]).then(() => status('Saved'));
+}
 function showTree(id) {
   returnTo = null;
   if (id === treeId) return Promise.resolve();
@@ -1069,12 +1110,9 @@ function centerOnStar(q) {
   q.W = W; q.title = Object.assign({}, q.title, { x: (W - q.title.w) / 2 }); q.focus = { x: W / 2, y: q.focus.y };
   return q;
 }
-/* a tree far wider than it is tall is laid out again in its compact form, and that one is kept when it is narrower */
-function snug(skip) {
-  const a = layoutOne(skip);
-  if (a.W > 2400 && a.W > a.H * 2.1) { const b = layoutOne(skip, true); if (b.W < a.W * .92) return b; }
-  return a;
-}
+/* children always stand side by side in one row (Mohammed preferred that to the compact columns, which
+   layoutOne(skip, true) can still draw) */
+function snug(skip) { return layoutOne(skip); }
 function layout() {
   const secs = tree.sections || [];
   if (!secs.length) return centerOnStar(snug());
@@ -1136,15 +1174,14 @@ function layout() {
     const a = it.a1; if (!a) return;
     const root = tree.people[it.x.root], fa = it.q.members.find(m => m.id === it.x.root), mo = fa && root && root.partner && it.q.members.find(m => m.id === root.partner);
     if (!fa) return;
-    /* it comes straight down into the parents from above, through the nearest gap between frames;
-       the family's title has a dark plate, so the line passes behind it */
-    const tx = mo ? (fa.cx + mo.cx) / 2 : fa.cx, ty = Math.min(fa.py, mo ? mo.py : fa.py) - 14;
+    /* it comes down through the nearest gap between frames and ends on the family's name, from above */
+    const tx = it.q.title.x + it.q.title.w / 2 + it.dx + sx, ty = it.q.title.y + it.dy + 10;
     const y0 = a.y + a.h + 6, gy = y0 + 22, top = it.dy + it.q.title.y - 20;
     const below = out.members.filter(m => m.y + m.h > gy && m.y < top);
     const free = x => below.every(m => x < m.x - 12 || x > m.x + m.w + 12);
     let cx = tx;
     for (let k = 0; k < 200; k++) { const c1 = tx + k * 8, c2 = tx - k * 8; if (free(c1)) { cx = c1; break; } if (free(c2)) { cx = c2; break; } }
-    const pts = [[a.cx, y0], [a.cx, gy], [cx, gy], [cx, top], [tx, top], [tx, ty]], hops = [];
+    const pts = [[a.cx, y0], [a.cx, gy], [cx, gy], [cx, top - 24], [tx, top - 24], [tx, ty]], hops = [];
     /* every place it crosses a straight branch: a small bridge there, so it jumps over instead of joining */
     for (let i = 0; i < pts.length - 1; i++) {
       const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
@@ -1289,6 +1326,9 @@ function layoutOne(skip, compact) {
     const near = !bar && kids.length && kids.length <= 3 && Math.max(...xs.map(x => Math.abs(x - (b ? (a.cx + b.cx) / 2 : a.cx)))) <= 260;
     if (b) {
       ax = (a.cx + b.cx) / 2;
+      /* husband and wife joined by a gold line across the gap between their frames, unless someone stands between them */
+      const l = a.cx < b.cx ? a : b, r = l === a ? b : a, x0 = l.px + l.pw, x1 = r.px, hy = (l.py + l.ph / 2 + r.py + r.ph / 2) / 2;
+      if (x1 - x0 > 6 && !members.some(m => m !== l && m !== r && m.px < x1 && m.px + m.pw > x0 && m.py < hy && m.py + m.ph > hy)) { wire.moveTo(x0, hy); wire.lineTo(x1, hy); }
       const meet = kids.length && !near ? by : jy, sb = b.y + b.h + 6;
       sCurve(a.cx, sy, ax, meet, .82); sCurve(b.cx, sb, ax, meet, .82);
       if (!kids.length) { joints.push([ax, meet, 4]); }
@@ -1532,20 +1572,12 @@ function ribbon(c, t0, small) {
   font(c, 700, small ? Math.min(t.size, 32) * .82 : t.size, FD); c.textAlign = 'center'; c.textBaseline = 'middle';
   if ('letterSpacing' in c) c.letterSpacing = '3px';
   const tw = c.measureText(t.text).width;
-  /* a family's title sits on a soft dark plate, so a line passing behind it is cut cleanly */
-  if (small) {
-    const pw = tw + 150, px = x + w / 2 - pw / 2, py = y + 6, ph = h + (t.sub ? 44 : 18), r = 18;
-    c.save(); c.fillStyle = T.bg || '#0b0a08'; c.globalAlpha = .93; c.beginPath();
-    c.moveTo(px + r, py); c.arcTo(px + pw, py, px + pw, py + ph, r); c.arcTo(px + pw, py + ph, px, py + ph, r); c.arcTo(px, py + ph, px, py, r); c.arcTo(px, py, px + pw, py, r); c.closePath(); c.fill();
-    c.globalAlpha = .7; c.strokeStyle = leaf(c); c.lineWidth = 1.6; c.stroke(); c.restore();
-    font(c, 700, Math.min(t.size, 32) * .82, FD); c.textAlign = 'center'; c.textBaseline = 'middle'; if ('letterSpacing' in c) c.letterSpacing = '3px';
-  }
+  /* another family's name stands on its own in gold, with its line and whose family it is: no plate, no badge */
   c.save(); c.fillStyle = leaf(c); c.globalAlpha = .9;
   brush(c, x + w / 2 - tw / 2 - 40, y + h - 4, x + w / 2 + tw / 2 + 40, y + h - 8, 7, rnd);
   c.globalAlpha = .55; brush(c, x + w / 2 - tw / 2 + 10, y + h + 6, x + w / 2 + tw / 2 - 30, y + h + 4, 2.4, rnd);
-  c.globalAlpha = 1; c.fillText(t.text, x + w / 2, y + h / 2 - 4); c.restore();
-  if (small && t.n) medal(c, x + w / 2 - tw / 2 - 38, y + h / 2 - 4, t.n);
-  if (small && t.sub) { c.save(); font(c, 500, 17, FS, !LNG.ar); c.fillStyle = T.role || '#d9b25f'; c.textAlign = 'center'; c.textBaseline = 'top'; c.fillText(t.sub, x + w / 2, y + h + 12); c.restore(); }
+  c.globalAlpha = 1; if (small) halo(c, true); c.fillText(t.text, x + w / 2, y + h / 2 - 4); c.restore();
+  if (small && t.sub) { c.save(); halo(c, true); if ('letterSpacing' in c) c.letterSpacing = '0px'; font(c, 500, 17, FS, !LNG.ar); c.fillStyle = T.role || '#d9b25f'; c.textAlign = 'center'; c.textBaseline = 'top'; c.fillText(t.sub, x + w / 2, y + h + 12); c.restore(); }
   if ('letterSpacing' in c) c.letterSpacing = '0px';
   c.fillStyle = leaf(c); [[x + w / 2 - tw / 2 - 58, 5], [x + w / 2 + tw / 2 + 58, 4], [x + w / 2 + tw / 2 + 74, 2.4]].forEach(f => fleck(c, f[0], y + h - 6, f[1], rnd));
 }
@@ -1562,7 +1594,7 @@ function scene(c, o) {
   (L.subtitles || []).forEach(t => ribbon(c, t, true));
 
   L.leaves.forEach(f => { if (seen(f.x, f.y, 0, 0, 60)) goldLeaf(c, f.x, f.y, f.ang, f.s); });
-  c.save(); c.fillStyle = leaf(c); L.joints.forEach(j => { if (seen(j[0], j[1], 0, 0, 40)) fleck(c, j[0], j[1], j[2] * 1.1, rnd); }); c.restore();
+  c.save(); c.fillStyle = leaf(c); L.joints.forEach(j => { if (seen(j[0], j[1], 0, 0, 40)) fleck(c, j[0], j[1], j[2] * 1.1, mulberry(9173 + (j[0] * 13 + j[1] * 7 | 0))); }); c.restore();
   c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 500, 15, FS, !LNG.ar); c.fillStyle = T.role;
   c.save(); halo(c, true);
   L.notes.forEach(n => { if (!seen(n.x, n.y, 0, 0, n.max + 40)) return; const t = c.measureText(n.text).width <= n.max ? n.text : n.short && c.measureText(n.short).width <= n.max ? n.short : ''; if (t) c.fillText(t, n.x, n.y); });
@@ -1570,7 +1602,6 @@ function scene(c, o) {
   /* the main person sits inside the ensō from the painting */
   if (ART.enso) L.members.filter(m => m.feat).forEach(m => { const d = m.ph * 1.4; c.save(); c.drawImage(ART.enso, m.cx - d / 2, m.py + m.ph * .5 - d / 2, d, d); c.restore(); });
   L.members.forEach(m => { if (seen(m.x, m.y, m.w, m.h, 80)) member(c, m); });
-  (L.marks || []).forEach(k => medal(c, k.m.px + 4, k.m.py + k.m.ph - 4, k.n));
 }
 /* the stone ground behind the whole family */
 function backdrop(c, W, H) {
@@ -2463,17 +2494,31 @@ $('undo').onclick = () => {
 $('zin').onclick = () => setZoom(1.25); $('zout').onclick = () => setZoom(.8); $('zfit').onclick = () => setZoom(0);
 /* the mouse wheel zooms the tree in and out around the pointer (a trackpad pinch too);
    Shift + wheel or a sideways swipe still moves the tree, as does dragging it */
+let wheelZ = 0, wheelAt = null, wheelRaf = 0, wheelRest = 0;
 viewport.addEventListener('wheel', e => {
   if (!L || !tree || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   e.preventDefault();
   const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-  const z = clamp(zoom * Math.exp(-clamp(dy, -240, 240) * (e.ctrlKey ? .01 : .0016)), .1, MAXZ);
-  if (Math.abs(z - zoom) < 1e-4) return;
-  const r0 = stage.getBoundingClientRect(), fx = (e.clientX - r0.left) / Math.max(1, r0.width), fy = (e.clientY - r0.top) / Math.max(1, r0.height);
-  zoomMode = 'manual'; zoom = z; render();
-  const r1 = stage.getBoundingClientRect();
-  viewport.scrollLeft += r1.left + fx * r1.width - e.clientX; viewport.scrollTop += r1.top + fy * r1.height - e.clientY;
+  wheelZ = clamp((wheelZ || zoom) * Math.exp(-clamp(dy, -240, 240) * (e.ctrlKey ? .01 : .0016)), .1, MAXZ);
+  wheelAt = { x: e.clientX, y: e.clientY };
+  if (!wheelRaf) wheelRaf = requestAnimationFrame(wheelFrame);
 }, { passive: false });
+/* many wheel turns arrive in one frame: they are added up and shown once, by stretching what is already drawn;
+   the tree is laid out and drawn sharp again only when the wheel rests */
+function wheelFrame() {
+  wheelRaf = 0;
+  const z = wheelZ; wheelZ = 0;
+  if (!L || !tree || stage.hidden || Math.abs(z - zoom) < 1e-4) return;
+  const r0 = stage.getBoundingClientRect(), fx = (wheelAt.x - r0.left) / Math.max(1, r0.width), fy = (wheelAt.y - r0.top) / Math.max(1, r0.height);
+  zoomMode = 'manual'; zoom = z;
+  stopTiles(); clearTimeout(paintLater); paintLater = 0; clearTimeout(sharpTimer); sharpTimer = 0;
+  stage.style.width = Math.round(L.W * zoom) + 'px'; stage.style.height = Math.round(L.H * zoom) + 'px';
+  hits.style.transform = 'scale(' + zoom + ')';
+  if (sharpBox && !sharp.hidden) { const q = sharpBox; sharp.style.left = q.x * zoom + 'px'; sharp.style.top = q.y * zoom + 'px'; sharp.style.width = q.w * zoom + 'px'; sharp.style.height = q.h * zoom + 'px'; }
+  clearTimeout(wheelRest); wheelRest = setTimeout(() => { wheelRest = 0; render(); }, 160);
+  const r1 = stage.getBoundingClientRect();
+  viewport.scrollLeft += r1.left + fx * r1.width - wheelAt.x; viewport.scrollTop += r1.top + fy * r1.height - wheelAt.y;
+}
 $('save').onclick = () => savePicture(false);
 $('shot-qr').addEventListener('change', () => { try { localStorage.setItem(QR_KEY, $('shot-qr').checked ? 'on' : 'off'); } catch (e) {} $('shot').close(); savePicture(lastPrint); });
 $('bk-save').onclick = makeBackup;
@@ -2566,7 +2611,7 @@ window.FT = {
   get editing() { return editing; }, get metas() { return rMetas || {}; }, photoOk, setMain, canFamily, treeOfAnchor,
   /* someone whose own family tree makes sense: married in, not shown here only as part of another tree's household, and not the main tree's own family */
   canStartTree: id => { const p = tree && tree.people[id]; return !!p && p.isPartner && !p.pet && !viewAll() && !(mirrorOn && mirrored.has(id)) && !(rMetas && rMetas.tree && rMetas.tree.rootId === id) && !treeOfAnchor(id); }, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
-  get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree, pairList, isPair: () => isPairId(treeId),
+  get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree, pairList, renameTree, isPair: () => isPairId(treeId),
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, canEditHere: () => canShape() || routing(), repaint() { paintedSig = ''; renderSoon(); }, reveal, readPhoto, download, loadGeo, locate, norm,
   paint: { get art() { return ART; }, leaf: c => leaf(c), brush, brushFrame, crack, fleck, mulberry },

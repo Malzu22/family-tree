@@ -212,6 +212,7 @@ function firstHelp() {
   let seen = false; try { seen = !!localStorage.getItem(HELP); } catch (e) { seen = true; }
   if (!seen) setTimeout(() => { if (!document.querySelector('dialog[open]') && $('gate').hidden) openHelp(); }, 900);
 }
+let namesOpen = false; const nameDrafts = {};
 function treeRows(box) {
   const list = FT.treeList(); if (!FT.tree || list.length < 2) return;
   const wrap = el('div', { id: 'x-trees', class: 'group' }, el('h3', { text: P('Family trees', 'أشجار العائلة') }));
@@ -228,6 +229,24 @@ function treeRows(box) {
     if (here) b.setAttribute('aria-current', 'true');
     wrap.append(b);
   });
+  /* the admin renames any family here, in English and in Arabic */
+  if (FT.isAdmin()) {
+    const ed = el('div', { class: 'tree-names' }); ed.hidden = !namesOpen;
+    const tog = el('button', { class: 'btn', type: 'button', 'aria-expanded': namesOpen ? 'true' : 'false', text: P('Rename the families', 'تغيير أسماء العائلات'),
+      onclick: () => { namesOpen = !namesOpen; ed.hidden = !namesOpen; tog.setAttribute('aria-expanded', namesOpen ? 'true' : 'false'); if (namesOpen) { const f = ed.querySelector('input'); if (f) f.focus(); } } });
+    list.forEach(t => {
+      const d = nameDrafts[t.id] || {}, en = el('input', { type: 'text', maxLength: 48, value: d.en != null ? d.en : t.title, 'aria-label': P('Name in English', 'الاسم بالإنجليزية') });
+      const ar = el('input', { type: 'text', maxLength: 48, value: d.ar != null ? d.ar : (t.titleAr || ''), dir: 'rtl', lang: 'ar', placeholder: P('Name in Arabic', 'الاسم بالعربية'), 'aria-label': P('Name in Arabic', 'الاسم بالعربية') });
+      const keep = () => { nameDrafts[t.id] = { en: en.value, ar: ar.value }; };
+      en.oninput = keep; ar.oninput = keep;
+      const sv = el('button', { class: 'btn gilt', type: 'button', text: P('Save', 'حفظ'), onclick: () => {
+        sv.disabled = true;
+        FT.renameTree(t.id, en.value, ar.value).then(() => { delete nameDrafts[t.id]; sv.textContent = P('Saved', 'تم الحفظ'); setTimeout(() => { if (sv.isConnected) { sv.disabled = false; sv.textContent = P('Save', 'حفظ'); } }, 1600); }, () => { sv.disabled = false; });
+      } });
+      ed.append(el('div', { class: 'tn-row' }, el('p', { class: 'tn-now', keep: true, text: LNG.ar && t.titleAr ? t.titleAr : t.title }), en, ar, sv));
+    });
+    wrap.append(tog, ed);
+  }
   if (FT.isAdmin() && FT.treeId !== 'tree' && !FT.viewAll()) {
     const b = el('button', { class: 'btn danger', type: 'button', text: P('Remove this tree', 'حذف هذه الشجرة') });
     b.onclick = () => { if (b.dataset.sure) FT.dropTree(FT.treeId); else { b.dataset.sure = '1'; b.textContent = P('Tap again to remove this tree', 'اضغط مرة أخرى لحذف هذه الشجرة'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = P('Remove this tree', 'حذف هذه الشجرة'); } }, 4000); } };
