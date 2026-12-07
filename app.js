@@ -246,7 +246,7 @@ function mergedMeta() {
   const t = sanitize({ rootId: main.rootId, people: Object.keys(links).reduce((o, id) => (o[id] = Object.assign({}, links[id]), o), {}) });
   if (!t) return null;
   const root = main.rootId, rootMate = t.people[root] && t.people[root].partner;
-  const sections = [];
+  const sections = [], sides = [];
   Object.keys(rMetas).filter(k => k !== 'tree' && rMetas[k] && rMetas[k].links).forEach(k => {
     const T2 = rMetas[k], L2 = T2.links, a = T2.anchor, r2 = T2.rootId;
     if (!a || !t.people[a] || !L2[r2] || !(t.people[a].isPartner || a === root)) return;
@@ -259,13 +259,14 @@ function mergedMeta() {
     }
     const sibs = (L2[r2].kids || []).filter(x => x !== a && !links[x]);
     sibs.forEach(copy);
+    sides.push({ anchor: a, title: T2.title || '', titleAr: T2.titleAr || '' });
     links[a] = links[a] || blankL(); links[a].sibs = (links[a].sibs || []).concat(sibs);
     if ((a === root || a === rootMate) && !links[a].up && !links[r2]) {
       const mate = L2[r2].partner && !links[L2[r2].partner] ? L2[r2].partner : null;
       links[r2] = { partner: mate, up: null, kids: [], sibs: [] }; if (mate) links[mate] = blankL(); links[a].up = r2;
     }
   });
-  return { v: 1, title: 'The whole family', titleAr: 'العائلة كلها', theme: main.theme, details: main.details, busy: main.busy, moments: main.moments, locked: true, rootId: root, featured: main.featured, links, sections };
+  return { v: 1, title: 'The whole family', titleAr: 'العائلة كلها', theme: main.theme, details: main.details, busy: main.busy, moments: main.moments, locked: true, rootId: root, featured: main.featured, links, sections, sides };
 }
 /* Two families side by side: a couple in the middle with their children below, one family on the left and the
    other on the right, each with its parents above and its brothers and sisters (and their families) beside. */
@@ -345,7 +346,7 @@ function compose() {
   if (!rMeta || !rPeople) return null;
   const links = overlayHome(rMeta.links && typeof rMeta.links === 'object' ? rMeta.links : {}, rMeta.anchor), people = {};
   Object.keys(links).forEach(id => { const l = links[id] || {}; people[id] = Object.assign({}, rPeople[id] || {}, { partner: l.partner, up: l.up, kids: l.kids, sibs: l.sibs, partner2: l.partner2 || null, half: !!l.half, featured: rMeta.featured === id }); });
-  return sanitize({ title: rMeta.title, titleAr: rMeta.titleAr, theme: rMeta.theme, details: rMeta.details, busy: rMeta.busy, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, anchor: rMeta.anchor, sections: rMeta.sections, people });
+  return sanitize({ title: rMeta.title, titleAr: rMeta.titleAr, theme: rMeta.theme, details: rMeta.details, busy: rMeta.busy, moments: rMeta.moments, locked: rMeta.locked, rootId: rMeta.rootId, anchor: rMeta.anchor, sections: rMeta.sections, sides: rMeta.sides, people });
 }
 function sub(key, want, start) { if (want && !subs[key]) subs[key] = start(); else if (!want && subs[key]) { subs[key](); delete subs[key]; } }
 function dropSubs(keys) { keys.forEach(k => { if (subs[k]) { subs[k](); delete subs[k]; } }); }
@@ -994,10 +995,12 @@ function sanitize(d) {
   const sections = (Array.isArray(d.sections) ? d.sections : []).filter(x => x && typeof x.root === 'string' && all[x.root] && !keep[x.root])
     .map(x => ({ root: x.root, anchor: typeof x.anchor === 'string' ? x.anchor : '', title: str(x.title, 48), titleAr: str(x.titleAr, 48) })).filter(x => visit(x.root, 'root'));
   inSection = false;
+  const sides = (Array.isArray(d.sides) ? d.sides : []).filter(x => x && typeof x.anchor === 'string' && keep[x.anchor])
+    .map(x => ({ anchor: x.anchor, title: str(x.title, 48), titleAr: str(x.titleAr, 48) }));
   const moments = (Array.isArray(d.moments) ? d.moments : []).map(m => m && typeof m === 'object'
     ? { id: str(m.id, 20).replace(/[^\w-]/g, '') || newId(), date: okDate(m.date), text: str(m.text, 140) } : null)
     .filter(m => m && m.date && m.text.trim()).slice(0, 100);
-  return { v: 1, title: str(d.title, 48) || 'Family Tree', titleAr: str(d.titleAr, 48), theme: THEMES[d.theme] ? d.theme : 'onyx', details: d.details !== false, busy: d.busy === true, locked: !!d.locked, moments, rootId, anchor: typeof d.anchor === 'string' && keep[d.anchor] ? d.anchor : null, sections, people: keep };
+  return { v: 1, title: str(d.title, 48) || 'Family Tree', titleAr: str(d.titleAr, 48), theme: THEMES[d.theme] ? d.theme : 'onyx', details: d.details !== false, busy: d.busy === true, locked: !!d.locked, moments, rootId, anchor: typeof d.anchor === 'string' && keep[d.anchor] ? d.anchor : null, sections, sides, people: keep };
 }
 const starter = () => sanitize({ title: 'Our Family', rootId: 'pa', people: {
   pa: { role: 'Father', partner: 'pb', kids: ['pc'] }, pb: { role: 'Mother' }, pc: { role: 'You', featured: true } } });
@@ -1115,7 +1118,7 @@ function centerOnStar(q) {
 function snug(skip) { return layoutOne(skip); }
 function layout() {
   const secs = tree.sections || [];
-  if (!secs.length) return centerOnStar(snug());
+  if (!secs.length) return sideTitles(centerOnStar(snug()));
   const saved = tree, main = snug();
   const parts = secs.map(x => { tree = Object.assign({}, saved, { rootId: x.root, sections: [], title: x.title, titleAr: x.titleAr }); try { return snug(x.anchor ? [x.anchor] : []); } finally { tree = saved; } });
   kinG = null;
@@ -1163,8 +1166,7 @@ function layout() {
   out.title = Object.assign({}, main.title, { x: (W - main.title.w) / 2 });
   items.forEach(it => {
     put(it.q, it.dx + sx, it.dy);
-    const who = tree.people[it.x.anchor], first = who ? ((LNG.ar ? who.ar.trim() || who.name.trim() : who.name.trim()).split(/\s+/)[0] || label(who)) : '';
-    out.subtitles.push(Object.assign({}, it.q.title, { x: it.q.title.x + it.dx + sx, y: it.q.title.y + it.dy, n: it.n, sub: first ? (LNG.ar ? 'عائلة ' + first : first + '’s family') : '' }));
+    out.subtitles.push(Object.assign({}, it.q.title, { x: it.q.title.x + it.dx + sx, y: it.q.title.y + it.dy, n: it.n, sub: whoseFamily(it.x.anchor) }));
     if (it.a1) out.marks.push({ m: it.a1, n: it.n });
   });
   /* a line from the person in our tree to their parents' little tree. It runs along the gap under their row, then down
@@ -1177,11 +1179,15 @@ function layout() {
     /* it comes down through the nearest gap between frames and ends on the family's name, from above */
     const tx = it.q.title.x + it.q.title.w / 2 + it.dx + sx, ty = it.q.title.y + it.dy + 10;
     const y0 = a.y + a.h + 6, gy = y0 + 22, top = it.dy + it.q.title.y - 20;
+    /* a family standing beside ours, up level with it, gets no line: any line would have to climb over everyone.
+       Its name already says whose family it is */
+    if (top < gy + 60) return;
     const below = out.members.filter(m => m.y + m.h > gy && m.y < top);
     const free = x => below.every(m => x < m.x - 12 || x > m.x + m.w + 12);
     let cx = tx;
     for (let k = 0; k < 200; k++) { const c1 = tx + k * 8, c2 = tx - k * 8; if (free(c1)) { cx = c1; break; } if (free(c2)) { cx = c2; break; } }
-    const pts = [[a.cx, y0], [a.cx, gy], [cx, gy], [cx, top - 24], [tx, top - 24], [tx, ty]], hops = [];
+    const pts = [[a.cx, y0], [a.cx, gy], [cx, gy], [cx, top - 24], [tx, top - 24], [tx, ty]];
+    const hops = [];
     /* every place it crosses a straight branch: a small bridge there, so it jumps over instead of joining */
     for (let i = 0; i < pts.length - 1; i++) {
       const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
@@ -1190,7 +1196,35 @@ function layout() {
     }
     out.links.push({ pts, hops, n: it.n });
   });
-  return out;
+  return sideTitles(out);
+}
+/* how wide another family's name is drawn (see ribbon) */
+function smallTitleW(text, size) {
+  font(mctx, 700, Math.min(size, 32) * .82, FD); if ('letterSpacing' in mctx) mctx.letterSpacing = '3px';
+  const w = mctx.measureText(text).width; if ('letterSpacing' in mctx) mctx.letterSpacing = '0px'; return w;
+}
+const whoseFamily = id => { const who = tree.people[id], first = who ? ((LNG.ar ? who.ar.trim() || who.name.trim() : who.name.trim()).split(/\s+/)[0] || label(who)) : ''; return first ? (LNG.ar ? 'عائلة ' + first : first + '’s family') : ''; };
+/* In the whole family, the father's and the mother's own families stand beside them in our tree. Each gets its name
+   over the father's or mother's parents, the same way a married-in family is named, kept clear of the other names. */
+function sideTitles(o) {
+  const sides = tree.sides || [], P = tree.people; if (!sides.length || !o.title) return o;
+  o.subtitles = o.subtitles || [];
+  sides.forEach(sd => {
+    const a = P[sd.anchor], up = a && a.up, g1 = up && o.members.find(m => m.id === up); if (!g1) return;
+    const g2 = P[up].partner && o.members.find(m => m.id === P[up].partner), cx = g2 ? (g1.cx + g2.cx) / 2 : g1.cx;
+    const text = ((LNG.ar && sd.titleAr) || sd.title || '').toUpperCase(); if (!text) return;
+    const w = Math.max(smallTitleW(text, 32) + 190, 470), h = 72, y = Math.min(o.title.y, Math.min(g1.y, g2 ? g2.y : g1.y) - 134);
+    const t = { text, size: 32, x: cx - w / 2, y, w, h, sub: whoseFamily(sd.anchor) };
+    for (let k = 0; k < 4; k++) {
+      [o.title].concat(o.subtitles).forEach(b => {
+        if (t.y >= b.y + b.h + 30 || t.y + t.h + 30 <= b.y || t.x >= b.x + b.w || t.x + t.w <= b.x) return;
+        t.x = t.x + t.w / 2 < b.x + b.w / 2 ? b.x - t.w : b.x + b.w;
+      });
+      t.x = clamp(t.x, PADX / 2, o.W - PADX / 2 - t.w);
+    }
+    o.subtitles.push(t);
+  });
+  return o;
 }
 function layoutOne(skip, compact) {
   kinG = null;
