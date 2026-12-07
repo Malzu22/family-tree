@@ -231,8 +231,9 @@ function snap(t) {
 }
 function pickMeta() {
   if (rMetas === undefined) { rMeta = undefined; return; }
-  if (treeId !== 'tree' && treeId !== ALL && !rMetas[treeId]) treeId = 'tree';
-  rMeta = treeId === ALL ? mergedMeta() : rMetas[treeId] || null;
+  if (isPairId(treeId) && !pairList().some(q => q.id === treeId)) treeId = 'tree';
+  if (treeId !== 'tree' && treeId !== ALL && !isPairId(treeId) && !rMetas[treeId]) treeId = 'tree';
+  rMeta = treeId === ALL ? mergedMeta() : isPairId(treeId) ? pairMeta(treeId) : rMetas[treeId] || null;
 }
 /* The whole family on one page: the main tree, with each in-law's own family tree joined on beside them.
    Their brothers and sisters (with their families) stand next to them; parents go above only for the couple at the top. */
@@ -263,11 +264,66 @@ function mergedMeta() {
   });
   return { v: 1, title: 'The whole family', titleAr: 'العائلة كلها', theme: main.theme, details: main.details, busy: main.busy, moments: main.moments, locked: true, rootId: root, featured: main.featured, links, sections };
 }
+/* Two families side by side: a couple in the middle with their children below, one family on the left and the
+   other on the right, each with its parents above and its brothers and sisters (and their families) beside. */
+const PAIR = '*pair:', isPairId = id => typeof id === 'string' && id.indexOf(PAIR) === 0;
+/* where someone's parents and brothers and sisters are in a tree's links */
+function famIn(L, p) {
+  if (!L || !L[p]) return null;
+  const par = Object.keys(L).find(k => L[k] && (L[k].kids || []).includes(p));
+  if (par) return { up: par, sibs: L[par].kids.filter(x => x !== p && L[x]) };
+  if (L[p].up && L[L[p].up]) return { up: L[p].up, sibs: (L[p].sibs || []).filter(x => L[x]) };
+  return (L[p].sibs || []).some(x => L[x]) ? { up: null, sibs: L[p].sibs.filter(x => L[x]) } : null;
+}
+function pairList() {
+  const M = rMetas && rMetas.tree && rMetas.tree.links; if (!M) return [];
+  const out = [], seen = new Set(), short = t => String(t || '').replace(/\s*family\s*$/i, '').trim(), shortAr = t => String(t || '').replace(/^\s*عائلة\s*/, '').trim();
+  /* the family on one side of the couple: a tree started for that person, or else ours if their parents are in it */
+  const sideOf = p => { const k = Object.keys(rMetas).find(id => id !== 'tree' && rMetas[id] && rMetas[id].links && rMetas[id].anchor === p); return k || (famIn(M, p) ? 'tree' : null); };
+  Object.keys(rMetas).filter(k => k !== 'tree' && rMetas[k] && rMetas[k].links && rMetas[k].anchor).forEach(k => {
+    const a = rMetas[k].anchor, b = (M[a] && M[a].partner) || Object.keys(M).find(id => M[id] && M[id].partner === a);
+    if (!b || !M[b]) return;
+    const key = [a, b].sort().join('|'); if (seen.has(key)) return; seen.add(key);
+    /* the one whose record names the other as husband or wife stands on the left */
+    const left = M[a] && M[a].partner === b && !(M[b] && M[b].partner === a) ? a : b, right = left === a ? b : a;
+    const lt = sideOf(left), rt = sideOf(right); if (!lt || !rt || lt === rt) return;
+    const T1 = rMetas[lt], T2 = rMetas[rt], s1 = short(T1.title), s2 = short(T2.title), a1 = shortAr(T1.titleAr), a2 = shortAr(T2.titleAr);
+    out.push({ id: PAIR + left + '|' + right, left, right, lt, rt,
+      title: s1 && s2 && s1 !== T1.title && s2 !== T2.title ? s1 + ' & ' + s2 + ' Families' : (T1.title || 'Family Tree') + ' & ' + (T2.title || 'Family Tree'),
+      titleAr: a1 && a2 ? 'عائلتا ' + a1 + ' و' + a2 : '',
+      short: (s1 || T1.title) + ' & ' + (s2 || T2.title), shortAr: a1 && a2 ? a1 + ' و' + a2 : (s1 || T1.title) + ' & ' + (s2 || T2.title) });
+  });
+  return out;
+}
+function pairMeta(id) {
+  const pr = pairList().find(q => q.id === id), main = rMetas && rMetas.tree; if (!pr || !main) return null;
+  const M = main.links, links = {}, blank = () => ({ partner: null, up: null, kids: [], sibs: [] });
+  const copy = (L, k) => {
+    if (links[k] || !L[k]) return; const l = L[k];
+    links[k] = { partner: l.partner && L[l.partner] ? l.partner : null, partner2: l.partner2 && L[l.partner2] ? l.partner2 : null, half: !!l.half, up: null, kids: (l.kids || []).filter(x => L[x]), sibs: [] };
+    [l.partner, l.partner2].forEach(m => { if (m && L[m]) copy(L, m); });
+    links[k].kids.forEach(x => copy(L, x));
+  };
+  /* the couple, and their children and grandchildren from our tree */
+  links[pr.left] = blank(); links[pr.right] = blank(); links[pr.left].partner = pr.right;
+  const ck = (M[pr.left] && M[pr.left].partner === pr.right ? M[pr.left].kids : M[pr.right] && M[pr.right].partner === pr.left ? M[pr.right].kids : (M[pr.left] || {}).kids) || [];
+  ck.forEach(x => copy(M, x)); links[pr.left].kids = ck.filter(x => links[x]);
+  /* each side: parents above, brothers and sisters with their families beside */
+  [[pr.left, rMetas[pr.lt].links], [pr.right, rMetas[pr.rt].links]].forEach(([p, L]) => {
+    const f = famIn(L, p); if (!f) return;
+    f.sibs.forEach(x => copy(L, x)); links[p].sibs = f.sibs.filter(x => links[x] && !links[p].kids.includes(x));
+    if (f.up && !links[f.up]) {
+      const mate = L[f.up].partner && L[L[f.up].partner] && !links[L[f.up].partner] ? L[f.up].partner : null;
+      links[f.up] = blank(); links[f.up].partner = mate; if (mate) links[mate] = blank(); links[p].up = f.up;
+    }
+  });
+  return { v: 1, title: pr.title, titleAr: pr.titleAr, theme: main.theme, details: main.details, busy: main.busy, moments: main.moments, locked: true, rootId: pr.left, featured: links[main.featured] ? main.featured : null, links };
+}
 let mirrored = new Set(), mirrorOn = false;
 function overlayHome(links, a) {
   mirrored = new Set(); mirrorOn = false;
   const M = rMetas && rMetas.tree && rMetas.tree.links;
-  if (treeId === 'tree' || treeId === ALL || !a || !M || !M[a] || !links[a]) return links;
+  if (treeId === 'tree' || viewAll() || !a || !M || !M[a] || !links[a]) return links;
   links = Object.assign({}, links); mirrorOn = true;
   const la = links[a], old = new Set(), walkOld = k => { if (old.has(k) || !links[k]) return; old.add(k); const l = links[k]; if (l.partner) old.add(l.partner); (l.kids || []).forEach(walkOld); };
   if (la.partner) old.add(la.partner); (la.kids || []).forEach(walkOld);
@@ -2267,7 +2323,7 @@ let codeDraft = false, editing = false;
 const ALL = '*all', TREE_KEY = 'family-tree-current';
 let treeId = 'tree', rMetas, metaOne = false;
 try { treeId = localStorage.getItem(TREE_KEY) || 'tree'; } catch (e) {}
-const viewAll = () => treeId === ALL;
+const viewAll = () => treeId === ALL || isPairId(treeId);
 function codeNote(text, bad) { const n = $('ad-code-note'); n.textContent = text; n.classList.toggle('err', !!bad); }
 function saveCode() {
   if (!isAdmin()) return;
@@ -2326,7 +2382,7 @@ window.FT = {
   get editing() { return editing; }, get metas() { return rMetas || {}; }, photoOk, setMain, canFamily, treeOfAnchor,
   /* someone whose own family tree makes sense: married in, not shown here only as part of another tree's household, and not the main tree's own family */
   canStartTree: id => { const p = tree && tree.people[id]; return !!p && p.isPartner && !p.pet && !viewAll() && !(mirrorOn && mirrored.has(id)) && !(rMetas && rMetas.tree && rMetas.tree.rootId === id) && !treeOfAnchor(id); }, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
-  get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree,
+  get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree, pairList, isPair: () => isPairId(treeId),
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, repaint() { paintedSig = ''; renderSoon(); }, reveal, readPhoto, download, loadGeo, locate, norm,
   paint: { get art() { return ART; }, leaf: c => leaf(c), brush, brushFrame, crack, fleck, mulberry },

@@ -106,6 +106,7 @@ function drawView(id) {
   if (ck && T.people[ck] && FT.dp(T.people[ck].wed).m && !T.people[ck].dead && !(other2 && other2.dead)) acts.append(big(P('Anniversary card', 'بطاقة ذكرى الزواج'), () => X.card('wedding', ck)));
   if (FT.isAdmin() && !p.owner && !p.pet && FT.secret && FT.secret.code) acts.append(big(P('Invite link', 'رابط دعوة'), () => X.openInvite(id)));
   FT.treeList().filter(t => t.id !== FT.treeId && t.has(id)).reverse().forEach(t => acts.prepend(big(P('Open the ' + t.title + ' tree', 'افتح شجرة ' + (t.titleAr || t.title)), () => FT.showTree(t.id))));
+  FT.pairList().filter(q => (q.left === id || q.right === id) && q.id !== FT.treeId).forEach(q => acts.prepend(big(P('Both families side by side', 'العائلتان جنبًا إلى جنب'), () => FT.showTree(q.id))));
   if (FT.canShape() && FT.canStartTree(id)) {
     const fn = (p.name.trim().split(/\s+/)[0] || main), fa = (p.ar.trim().split(/\s+/)[0] || main);
     acts.append(big(P('Start ' + fn + '’s family tree', 'ابدأ شجرة عائلة ' + fa), () => FT.startTree(id)));
@@ -122,7 +123,7 @@ $('more').before(find);
 const home = el('button', { class: 'tool gilt', id: 'home-tree', type: 'button', onclick: () => FT.showTree('tree') }); home.hidden = true;
 $('undo').before(home);
 /* the whole family, every tree together, one tap from anywhere; while it is on screen the button above takes you back */
-const allB = el('button', { class: 'tool gilt', id: 'all-btn', type: 'button', onclick: () => { if (FT.tree && !FT.viewAll()) FT.showTree(FT.ALL); } }); allB.hidden = true;
+const allB = el('button', { class: 'tool gilt', id: 'all-btn', type: 'button', onclick: () => { if (FT.tree && FT.treeId !== FT.ALL) FT.showTree(FT.ALL); } }); allB.hidden = true;
 home.before(allB);
 /* edit mode: tap a person, then choose what to add next to them */
 const quickB = el('button', { class: 'tool', id: 'quick-btn', type: 'button', 'aria-pressed': 'false', onclick: () => { FT.setQuick(!FT.quick); } }); quickB.hidden = true;
@@ -177,7 +178,7 @@ const sync = () => {
   quickB.classList.toggle('gilt', FT.quick); quickB.setAttribute('aria-pressed', FT.quick ? 'true' : 'false');
   const main = FT.treeList().find(t => t.id === 'tree');
   home.hidden = FT.treeId === 'tree' || !main;
-  allB.hidden = !FT.tree || FT.viewAll() || FT.treeList().length < 2;
+  allB.hidden = !FT.tree || FT.treeId === FT.ALL || FT.treeList().length < 2;
   allB.textContent = P('Whole family', 'العائلة كلها');
   if (main) home.textContent = (LNG.ar ? '→ ' : '← ') + (LNG.ar && main.titleAr ? main.titleAr : main.title);
 };
@@ -194,7 +195,7 @@ function openHelp() {
     [P('Find someone', 'البحث عن شخص'), P('lets you type a name and jump straight to them.', 'تتيح لك كتابة اسم والانتقال إليه مباشرة.')],
     [P('Edit mode', 'وضع التعديل'), P('lets you tap anyone and add a brother, sister, child, husband or wife, parents, a pet or a friend right away.', 'يتيح لك الضغط على أي شخص وإضافة أخ أو أخت أو ابن أو زوج أو الوالدين أو حيوان أليف أو صديق مباشرة.')],
     [P('More', 'المزيد'), P('has birthdays, family news, recipes, the map and the slideshow.', 'فيه أعياد الميلاد وأخبار العائلة والأطباق والخريطة وعرض الصور.')],
-    [P('Whole family', 'العائلة كلها'), P('at the top puts every side of the family together in one tree. Family trees in More shows each side on its own: a mother’s family, a wife’s family.', 'في الأعلى تجمع كل جوانب العائلة في شجرة واحدة. و«أشجار العائلة» في «المزيد» تعرض كل جانب وحده: عائلة الأم، عائلة الزوجة.')],
+    [P('Whole family', 'العائلة كلها'), P('at the top puts every side of the family together in one tree. Family trees in More shows each side on its own (a mother’s family, a wife’s family), or two families side by side with the couple who joins them in the middle.', 'في الأعلى تجمع كل جوانب العائلة في شجرة واحدة. و«أشجار العائلة» في «المزيد» تعرض كل جانب وحده (عائلة الأم، عائلة الزوجة)، أو عائلتين جنبًا إلى جنب والزوجان اللذان يجمعانهما في الوسط.')],
     ['عربي / English', P('switches the whole site between Arabic and English.', 'يبدّل الموقع كله بين العربية والإنجليزية.')]
   ];
   const ol = el('ol', { class: 'help-steps' });
@@ -216,7 +217,17 @@ function treeRows(box) {
   const wrap = el('div', { id: 'x-trees', class: 'group' }, el('h3', { text: P('Family trees', 'أشجار العائلة') }));
   const row = (id, text, here) => { const b = el('button', { class: 'rowb', type: 'button', onclick: () => { if (!here) FT.showTree(id); } }, el('span', { class: 'main', keep: true, text })); if (here) { b.setAttribute('aria-current', 'true'); b.append(el('small', { text: P('You are here', 'أنت هنا') })); } wrap.append(b); };
   list.forEach(t => row(t.id, LNG.ar && t.titleAr ? t.titleAr : t.title, t.id === FT.treeId));
-  row(FT.ALL, P('The whole family, all trees together', 'العائلة كلها، كل الأشجار معًا'), FT.viewAll());
+  row(FT.ALL, P('The whole family, all trees together', 'العائلة كلها، كل الأشجار معًا'), FT.treeId === FT.ALL);
+  /* two families side by side, the couple who joins them in the middle */
+  FT.pairList().forEach(q => {
+    const nm = id => { const p = FT.rawPeople[id]; return p ? (LNG.ar ? p.ar.trim() || p.name.trim() : p.name.trim()).split(/\s+/)[0] || FT.label(p) : ''; };
+    const here = FT.treeId === q.id, who = nm(q.left) && nm(q.right) ? (LNG.ar ? nm(q.left) + ' و' + nm(q.right) + ' في الوسط' : nm(q.left) + ' and ' + nm(q.right) + ' in the middle') : '';
+    const b = el('button', { class: 'rowb pairb', type: 'button', onclick: () => { if (!here) FT.showTree(q.id); } },
+      el('span', { class: 'main', keep: true, text: (LNG.ar ? q.shortAr : q.short) + P(', side by side', '، جنبًا إلى جنب') }),
+      el('small', { keep: true, text: here ? P('You are here', 'أنت هنا') : who }));
+    if (here) b.setAttribute('aria-current', 'true');
+    wrap.append(b);
+  });
   if (FT.isAdmin() && FT.treeId !== 'tree' && !FT.viewAll()) {
     const b = el('button', { class: 'btn danger', type: 'button', text: P('Remove this tree', 'حذف هذه الشجرة') });
     b.onclick = () => { if (b.dataset.sure) FT.dropTree(FT.treeId); else { b.dataset.sure = '1'; b.textContent = P('Tap again to remove this tree', 'اضغط مرة أخرى لحذف هذه الشجرة'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = P('Remove this tree', 'حذف هذه الشجرة'); } }, 4000); } };

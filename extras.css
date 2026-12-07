@@ -286,3 +286,6 @@ dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px);-webkit-ba
 .pick-x{position:absolute;top:3px;inset-inline-end:3px;width:24px;height:24px;padding:0;border-radius:50%;border:1px solid var(--gold-lo);background:rgba(8,6,4,.82);color:var(--gold-hi);font:600 16px/1 var(--ui);cursor:pointer;display:grid;place-items:center}
 .pick-x.sure{background:#7d2218;border-color:var(--danger);color:#fff}
 .picks-box .tip{margin:2px 0 0}
+/* a pair of families: the name above, the couple in the middle below it */
+.rowb.pairb{flex-direction:column;align-items:flex-start;gap:2px;text-align:start}
+.rowb.pairb small{text-align:start}
