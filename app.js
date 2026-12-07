@@ -191,6 +191,9 @@ const isAdmin = () => role === 'admin';
 const isIn = () => role === 'admin' || role === 'member';
 const canRead = () => isIn() || role === 'viewer';
 const canShape = () => !!tree && !viewAll() && (role === 'admin' || (role === 'member' && perm('shape') && !tree.locked));
+/* in the views that put families together (the whole family, two families side by side) the admin can still add
+   relatives: each one is added on the tree that person belongs to, and closing their panel comes back here */
+const routing = () => viewAll() && !!tree && role === 'admin';
 const canEdit = id => { const p = tree && tree.people[id]; return !!p && (role === 'admin' || (role === 'member' && !p.adminLock
   && ((p.owner === me.uid && perm('own')) || (!p.selfLock && (perm('others') || perm('shape')) && !tree.locked)
       /* someone a relative added to their own family stays theirs to fill in until that person claims the profile */
@@ -583,6 +586,7 @@ function treeList() {
 }
 /* switch to another family tree, after anything waiting to be saved has gone */
 function showTree(id) {
+  returnTo = null;
   if (id === treeId) return Promise.resolve();
   return (saveTimer ? save() : Promise.resolve()).catch(() => {}).then(() => {
     treeId = id; try { localStorage.setItem(TREE_KEY, id); } catch (e) {}
@@ -1945,14 +1949,14 @@ function fillPerson() {
   $('move-left').hidden = $('move-right').hidden = list.length < 2;
   $('move-left').disabled = i <= 0; $('move-right').disabled = i < 0 || i >= list.length - 1;
   $('remove').disabled = kind === 'root'; $('remove').hidden = (kind !== 'root' && !canRemove(id)) || home || anchor;
-  const fam = !shape && canFamily(id);
+  const fam = !shape && (canFamily(id) || routing());
   if (!shape) {
     $('shape-box').hidden = !fam;
     if (fam) {
       ['add-spouse', 'add-child', 'add-sibling', 'add-parents', 'add-friend', 'add-pet', 'add-halfsib', 'add-spouse2', 'add-child2', 'move-left', 'move-right', 'remove', 'remove-note', 'home-note'].forEach(k => { $(k).hidden = true; });
       kinds.forEach(k => { const b = $('add-' + k); if (b) b.hidden = false; });
     }
-  } $('remove-note').hidden = kind !== 'root'; $('confirm').hidden = true;
+  } $('remove-note').hidden = kind !== 'root' || !shape; $('confirm').hidden = true;
   updateCrop();
 }
 function fillAcct() {
@@ -2054,6 +2058,7 @@ function openPanel(id, typeName) {
 function closePanel() {
   if (selected === '#admin' && codeDraft) { saveCode(); codeDraft = false; }
   selected = null; panel.hidden = true; renderSoon(); hook('panel', null);
+  if (returnTo) { const r = returnTo; returnTo = null; setTimeout(() => showTree(r), 0); }
 }
 /* whose child someone is, when one of their parents married twice */
 function parentsChoice(id) {
@@ -2065,6 +2070,7 @@ function parentsChoice(id) {
 }
 function addKinds(id) {
   const p = tree && tree.people[id]; if (!p) return [];
+  if (routing()) { if (p.pet) return []; const out = ['sibling', 'child']; if (!mateOf(id)) out.push('spouse'); out.push('pet'); return out; }
   if (!canShape()) {
     if (!canFamily(id)) return [];
     const out = [];
@@ -2091,8 +2097,27 @@ function setQuick(on) {
   quickMode = !!on && canShape(); document.body.classList.toggle('quick-on', quickMode);
   status(quickMode ? 'Edit mode: tap a person to add family next to them.' : hint(), false, quickMode); hook('ui');
 }
+/* the tree a new relative of this person is added on: brothers, sisters and parents on the tree with their parents,
+   husband or wife, children and pets on our tree when they are in it */
+function homeTreeFor(id, kind) {
+  const ids = Object.keys(rMetas || {}).filter(k => rMetas[k] && rMetas[k].links && rMetas[k].links[id]); if (!ids.length) return null;
+  const main = ids.includes('tree') ? 'tree' : null;
+  if (['sibling', 'halfsib', 'parents'].includes(kind)) { const fam = ids.filter(k => famIn(rMetas[k].links, id)); return fam.includes('tree') ? 'tree' : fam[0] || main || ids[0]; }
+  return main || ids[0];
+}
+let returnTo = null;
+function routeAdd(kind, id, here) {
+  const home = homeTreeFor(id, kind), back = treeId; if (!home) { deny(); return; }
+  showTree(home).then(() => {
+    if (!tree || !tree.people[id]) { status('That person could not be found on their tree.', true); return; }
+    addPerson(kind, id, here); returnTo = back;
+    const t = rMetas[home], nm = t ? (LNG.ar && t.titleAr ? t.titleAr : t.title) : '';
+    if (nm) status(LNG.ar ? 'تتم الإضافة في شجرة ' + nm + '. أغلق اللوحة للعودة.' : 'Adding on the ' + nm + ' tree. Close the panel to go back.');
+  });
+}
 function addPerson(kind, target, here) {
   const sel = target || selected, p = tree.people[sel]; if (!p) return;
+  if (routing()) { routeAdd(kind, sel, here); return; }
   const fam = !canShape() && ['spouse', 'child', 'pet'].includes(kind) && canFamily(sel);
   if (!canShape() && !fam) { deny(); return; }
   /* brothers and sisters of someone who married in belong on their own family's tree */
@@ -2484,7 +2509,7 @@ window.FT = {
   canStartTree: id => { const p = tree && tree.people[id]; return !!p && p.isPartner && !p.pet && !viewAll() && !(mirrorOn && mirrored.has(id)) && !(rMetas && rMetas.tree && rMetas.tree.rootId === id) && !treeOfAnchor(id); }, addKinds, addPerson, setQuick, get quick() { return quickMode; }, quickTap: null,
   get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree, pairList, isPair: () => isPairId(treeId),
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
-  status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, repaint() { paintedSig = ''; renderSoon(); }, reveal, readPhoto, download, loadGeo, locate, norm,
+  status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, canEditHere: () => canShape() || routing(), repaint() { paintedSig = ''; renderSoon(); }, reveal, readPhoto, download, loadGeo, locate, norm,
   paint: { get art() { return ART; }, leaf: c => leaf(c), brush, brushFrame, crack, fleck, mulberry },
   showDate, dp, newId, fileName, albumList: id => be.list(albumPath(id)), okPhoto, MON, FD, FS
 };

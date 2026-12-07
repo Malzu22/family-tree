@@ -172,7 +172,7 @@ FT.on('panel', id => { if (id) closeQuick(); });
 ['zin', 'zout', 'zfit'].forEach(k => $(k) && $(k).addEventListener('click', closeQuick));
 const sync = () => {
   find.disabled = !FT.tree;
-  quickB.hidden = !FT.tree || !FT.canShape(); if (quickB.hidden && FT.quick) FT.setQuick(false);
+  quickB.hidden = !FT.tree || !FT.canEditHere(); if (quickB.hidden && FT.quick) FT.setQuick(false);
   if (!FT.quick) closeQuick();
   quickB.textContent = FT.quick ? P('Done editing', 'إنهاء التعديل') : P('Edit mode', 'وضع التعديل');
   quickB.classList.toggle('gilt', FT.quick); quickB.setAttribute('aria-pressed', FT.quick ? 'true' : 'false');
