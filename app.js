@@ -440,6 +440,7 @@ function render() {
   stage.hidden = false;
   const t0 = performance.now();
   L = layout();
+  L.emblems = window.FTH ? FTH.place(L, CARD.h) : [];
   const t1 = performance.now();
   const vw = Math.max(200, viewport.clientWidth - 32), vh = Math.max(200, viewport.clientHeight - 32);
   if (zoomMode === 'fit') { const zf = Math.min(1, vw / L.W), zc = Math.min(zf, vh / L.H); zoom = Math.max(zc, Math.min(zf, .62)); }
@@ -472,7 +473,7 @@ function render() {
 }
 /* the stone, the gold swirl and the cracks behind everyone only change with the size and the colours, so they are kept */
 function backdropFor() {
-  const key = [cv.width, cv.height, L.W, L.H, tree.theme, Object.keys(ART).join(), Math.round(L.focus.x), Math.round(L.focus.y), L.members.length].join('|');
+  const key = [cv.width, cv.height, L.W, L.H, tree.theme, Object.keys(ART).join(), Math.round(L.focus.x), Math.round(L.focus.y), L.members.length, fontGen, JSON.stringify(L.emblems || [])].join('|');
   if (bgCache && bgCache.key === key) return bgCache.cv;
   let bw = cv.width, bh = cv.height; const lim = 6e6;
   if (bw * bh > lim) { const f = Math.sqrt(lim / (bw * bh)); bw = Math.round(bw * f); bh = Math.round(bh * f); }
@@ -1456,8 +1457,11 @@ function backdrop(c, W, H) {
   c.fillStyle = g; c.fillRect(0, 0, W, H);
   /* one great brushed swirl of gold behind the whole family */
   if (ART.enso) { c.save(); c.globalAlpha = .36; c.drawImage(ART.enso, W * .03, H * .07, W * .94, H * .88); c.restore(); }
+  /* faint emblems of Iraq, Karbala and Najaf in the empty spaces */
+  if (window.FTH) (L.emblems || []).forEach(e => FTH.draw(c, e, T.role || '#d9b25f', HERITAGE_ALPHA));
   painted(c, W, H, rnd);
 }
+const HERITAGE_ALPHA = .3;
 /* the line from someone who married in to their own parents: rounded corners, a dark edge so the branches it crosses
    look cut where it passes, gold leaf with a soft dash, and the family's medal where it arrives */
 function familyLink(c, k) {
