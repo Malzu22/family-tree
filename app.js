@@ -423,7 +423,7 @@ function buildHits() {
 }
 /* Drawing the whole family is the slow part, so it only happens when something on the picture changed:
    opening a person, a dialog, or an echo of our own save leaves the picture as it is. */
-let paintedSig = '', paintLater = 0, paintDue = false, laterT = 0, laterFirst = 0, fontGen = 0, bgCache = null;
+let phoneOpen = true, paintedSig = '', paintLater = 0, paintDue = false, laterT = 0, laterFirst = 0, fontGen = 0, bgCache = null;
 function sceneSig() {
   const ids = L.members.map(m => m.id);
   return JSON.stringify(L) + '|' + JSON.stringify(tree) + '|' + (LNG.ar ? 1 : 0) + Object.keys(ART).join() + fontGen + '|' + ids.map(id => { const ph = photos[id]; return ph && ph.img ? ph.at : ''; }).join();
@@ -447,8 +447,18 @@ function render() {
   const t1 = performance.now();
   const vw = Math.max(200, viewport.clientWidth - 32), vh = Math.max(200, viewport.clientHeight - 32);
   if (zoomMode === 'fit') { const zf = Math.min(1, vw / L.W), zc = Math.min(zf, vh / L.H); zoom = Math.max(zc, Math.min(zf, .62)); }
+  /* on a phone a whole tree would be too small to read: it opens at a readable size on the person in the middle,
+     and Fit still shows all of it */
+  let lookAt = null;
+  if (phoneOpen && zoomMode === 'fit' && innerWidth < 620 && zoom < .42) {
+    zoomMode = 'manual'; zoom = .5;
+    const id = centerIds().find(x => L.members.some(m => m.id === x)), m = id && L.members.find(x => x.id === id), cx = starX(L);
+    lookAt = { x: cx != null ? cx : L.W / 2, y: m ? m.y + m.h * .4 : L.H * .4 };
+  }
+  phoneOpen = false;
   zoom = clamp(zoom, .1, MAXZ);
   stage.style.width = Math.round(L.W * zoom) + 'px'; stage.style.height = Math.round(L.H * zoom) + 'px';
+  if (lookAt) { viewport.scrollLeft = Math.max(0, lookAt.x * zoom - viewport.clientWidth / 2); viewport.scrollTop = Math.max(0, lookAt.y * zoom - viewport.clientHeight * .4); }
   let k = zoom * (window.devicePixelRatio || 1);
   if (L.W * k * L.H * k > 10e6) k = Math.sqrt(10e6 / (L.W * L.H));
   const cw = Math.round(L.W * k), ch = Math.round(L.H * k), sig = sceneSig(), same = sig === paintedSig, sameSize = cw === cv.width && ch === cv.height;
@@ -589,7 +599,7 @@ function showTree(id) {
   returnTo = null;
   if (id === treeId) return Promise.resolve();
   return (saveTimer ? save() : Promise.resolve()).catch(() => {}).then(() => {
-    treeId = id; try { localStorage.setItem(TREE_KEY, id); } catch (e) {}
+    treeId = id; phoneOpen = true; try { localStorage.setItem(TREE_KEY, id); } catch (e) {}
     tree = null; base = null; undo = []; $('undo').disabled = true; zoomMode = 'fit'; if (selected) closePanel();
     pickMeta(); remoteChanged(); ui(); viewport.scrollTop = 0; viewport.scrollLeft = 0;
   });
@@ -1047,7 +1057,8 @@ function starX(q) {
 function centerOnStar(q) {
   const cx = starX(q); if (cx == null) return q;
   const half = Math.max(cx, q.W - cx), W = Math.round(2 * half), dx = Math.round(W / 2 - cx);
-  if (W - q.W < 2) return q;
+  /* but never at the price of a large empty half: then the tree keeps its own shape */
+  if (W - q.W < 2 || W - q.W > q.W * .4) return q;
   q.members.forEach(m => { m.x += dx; m.cx += dx; m.px += dx; });
   q.notes.forEach(n => { n.x += dx; });
   q.leaves.forEach(f => { f.x += dx; });
@@ -1058,11 +1069,17 @@ function centerOnStar(q) {
   q.W = W; q.title = Object.assign({}, q.title, { x: (W - q.title.w) / 2 }); q.focus = { x: W / 2, y: q.focus.y };
   return q;
 }
+/* a tree far wider than it is tall is laid out again in its compact form, and that one is kept when it is narrower */
+function snug(skip) {
+  const a = layoutOne(skip);
+  if (a.W > 2400 && a.W > a.H * 2.1) { const b = layoutOne(skip, true); if (b.W < a.W * .92) return b; }
+  return a;
+}
 function layout() {
   const secs = tree.sections || [];
-  if (!secs.length) return centerOnStar(layoutOne());
-  const saved = tree, main = layoutOne();
-  const parts = secs.map(x => { tree = Object.assign({}, saved, { rootId: x.root, sections: [], title: x.title, titleAr: x.titleAr }); try { return layoutOne(x.anchor ? [x.anchor] : []); } finally { tree = saved; } });
+  if (!secs.length) return centerOnStar(snug());
+  const saved = tree, main = snug();
+  const parts = secs.map(x => { tree = Object.assign({}, saved, { rootId: x.root, sections: [], title: x.title, titleAr: x.titleAr }); try { return snug(x.anchor ? [x.anchor] : []); } finally { tree = saved; } });
   kinG = null;
   /* Married-in families sit in a band under our tree, each as close as it can get to the person it belongs to,
      wrapping onto more rows as the family grows. Our tree stays in the middle. A numbered gold medal on that person
@@ -1091,7 +1108,9 @@ function layout() {
   });
   const y = Math.max(...sky.map(k => k.b)) + GAPY;
   let lo = mb.l, hi = mb.r; items.forEach(it => { lo = Math.min(lo, it.l); hi = Math.max(hi, it.l + it.w); });
-  const half = Math.max(mid - lo, hi - mid) + PADX, W = Math.round(2 * half), sx = half - mid, H = Math.round(Math.max(main.H, y - GAPY + PADB));
+  /* the couple in the middle, unless that would leave a large empty half */
+  const halfC = Math.max(mid - lo, hi - mid) + PADX, halfT = (hi - lo) / 2 + PADX, useC = halfC <= halfT * 1.4;
+  const half = useC ? halfC : halfT, W = Math.round(2 * half), sx = half - (useC ? mid : (lo + hi) / 2), H = Math.round(Math.max(main.H, y - GAPY + PADB));
   const wire = new Path2D(), out = { W, H, members: [], segs: [], joints: [], notes: [], leaves: [], wire, subtitles: [], marks: [], links: [], bars: [], posts: [], focus: { x: W / 2, y: H * .45 } };
   const put = (q, dx, dy) => {
     q.members.forEach(m => { m.x += dx; m.cx += dx; m.px += dx; m.y += dy; m.py += dy; out.members.push(m); });
@@ -1136,7 +1155,7 @@ function layout() {
   });
   return out;
 }
-function layoutOne(skip) {
+function layoutOne(skip, compact) {
   kinG = null;
   const P = tree.people, rowH = [], seen = new Set(skip || []), cores = [], members = [], groups = [];
   const ok = id => P[id] && !seen.has(id);
@@ -1183,7 +1202,14 @@ function layoutOne(skip) {
     const two = !!c.members[2], kidsIn = two ? byAge(P[id].kids.filter(k => P[k] && P[k].half)).concat(byAge(P[id].kids.filter(k => !(P[k] && P[k].half)))) : byAge(P[id].kids);
     kidsIn.forEach(k => { if (ok(k)) c.kids.push(block(k, depth + 1)); });
     starMiddle(c);
-    c.kidsW = span(c.kids); c.subW = Math.max(c.unitW, c.kidsW);
+    /* a very wide tree is made compact: a big family of children who have no families of their own yet stands in two
+       or three columns under their parents, row under row, instead of one long line */
+    if (compact && !c.members[2] && c.kids.length >= 3 && c.kids.every(k => !k.core.kids.length && !k.sibs.length && k.core.members.length === 1)) {
+      const n = c.kids.length, cols = n >= 7 ? 3 : 2;
+      c.grid = { cols, rows: Math.ceil(n / cols), cw: Math.max(...c.kids.map(k => k.subW)), kh: Math.max(...c.kids.map(k => k.core.unitH)) };
+      c.kidsW = cols * c.grid.cw + (cols - 1) * SG;
+    } else c.kidsW = span(c.kids);
+    c.subW = Math.max(c.unitW, c.kidsW);
     const left = [], right = [], q = c.members[1], uo = (c.subW - c.unitW) / 2;
     /* half brothers and sisters go furthest out, under the parent's other marriage */
     /* on the left the person stands at the right-hand end of their brothers and sisters, on the right at the left-hand end,
@@ -1205,20 +1231,26 @@ function layoutOne(skip) {
   const upH = ups.length ? Math.max(...ups.map(u => u.unitH)) : 0, y0 = PADT + TITLE_H;
   const rowY = []; let y = y0 + (upH ? upH + VG : 0);
   rowH.forEach((h, d) => { rowY[d] = y; y += h + VG; });
-  const H = Math.round(y - VG + PADB);
+  let H = Math.round(y - VG + PADB), gridBottom = 0;
+  const GRIDV = 52;
 
   const setM = u => u.members.forEach(m => { m.x = u.x + m.dx; m.y = u.y + m.dy; m.cx = m.x + m.w / 2; m.px = m.cx - m.pw / 2; m.py = m.y; members.push(m); });
   const placeBlock = (b, x0) => {
     const c = b.core, cx0 = x0 + b.coreOff;
-    c.x = cx0 + (c.subW - c.unitW) / 2; c.y = rowY[c.depth]; setM(c); cores.push(c);
+    c.x = cx0 + (c.subW - c.unitW) / 2; c.y = rowY[c.depth] + (c.yo || 0); setM(c); cores.push(c);
     let kx = cx0 + (c.subW - c.kidsW) / 2;
-    c.kids.forEach(k => { placeBlock(k, kx); kx += k.subW + SG; });
+    if (c.grid) {
+      const g = c.grid;
+      c.kids.forEach((k, i) => { const col = i % g.cols, row = Math.floor(i / g.cols); k.core.yo = row * (g.kh + GRIDV); placeBlock(k, kx + col * (g.cw + SG) + (g.cw - k.subW) / 2); });
+      gridBottom = Math.max(gridBottom, rowY[c.depth + 1] + (g.rows - 1) * (g.kh + GRIDV) + g.kh);
+    } else c.kids.forEach(k => { placeBlock(k, kx); kx += k.subW + SG; });
     b.sibs.forEach(s => placeBlock(s, x0 + s.off));
     const a = b.core.members[0], q = b.core.members[1], top = rowY[b.depth];
     if (b.left.length || P[a.id].up) groups.push({ ms: b.left.map(l => l.core.members[0]).concat([a]), top, owner: a.id });
     if (q && (b.right.length || P[q.id].up)) groups.push({ ms: [q].concat(b.right.map(r => r.core.members[0])), top, owner: q.id });
   };
   placeBlock(root, 0);
+  if (gridBottom) H = Math.max(H, Math.round(gridBottom + VG * .4 + PADB));
   ups.forEach(u => {
     const g = groups.find(k => k.owner === u.below), xs = g.ms.map(m => m.cx), a = u.members[0], b = u.members[1];
     u.x = (Math.min(...xs) + Math.max(...xs)) / 2 - (b ? (a.dx + a.w / 2 + b.dx + b.w / 2) / 2 : a.w / 2); u.y = y0; g.up = u;
@@ -1251,10 +1283,10 @@ function layoutOne(skip) {
   };
   const sCurve = (x0, y0, x1, y1, k) => { const d = y1 - y0; wire.moveTo(x0, y0); wire.bezierCurveTo(x0, y0 + d * (k || .55), x1, y1 - d * .5, x1, y1); };
   const sprout = (x, y, ang, sz) => leaves.push({ x, y, ang, s: sz || 11 });
-  const link = (a, b, bottom, kids) => {
+  const link = (a, b, bottom, kids, bar) => {
     const sy = a.y + a.h + 6, jy = bottom + 48, by = bottom + 66; let ax = a.cx;
     const xs = kids.map(m => m.cx), tops = kids.map(m => m.y - 4);
-    const near = kids.length && kids.length <= 3 && Math.max(...xs.map(x => Math.abs(x - (b ? (a.cx + b.cx) / 2 : a.cx)))) <= 260;
+    const near = !bar && kids.length && kids.length <= 3 && Math.max(...xs.map(x => Math.abs(x - (b ? (a.cx + b.cx) / 2 : a.cx)))) <= 260;
     if (b) {
       ax = (a.cx + b.cx) / 2;
       const meet = kids.length && !near ? by : jy, sb = b.y + b.h + 6;
@@ -1275,8 +1307,21 @@ function layoutOne(skip) {
     const span = drops(xs, tops, by, ax);
     if (kids.length >= 4 && span.hi - ax > 120) sprout(ax + (span.hi - ax) * .58, by - 1, -1.05, 12);
   };
+  /* children standing in columns: the first row hangs from the bar as usual; a line runs down between the first two
+     columns to a short bar over each row below */
+  const gridLink = (u, bottom) => {
+    const g = u.grid, ms = u.kids.map(k => k.core.members[0]), by = bottom + 66;
+    link(u.members[0], u.members[1], bottom, ms.slice(0, g.cols), true);
+    const sx = (ms[0].cx + ms[1].cx) / 2; let last = by;
+    for (let r = 1; r < g.rows; r++) {
+      const row = ms.slice(r * g.cols, (r + 1) * g.cols), yr = Math.min(...row.map(m => m.y)) - 26;
+      drops(row.map(m => m.cx), row.map(m => m.y - 4), yr, sx); last = yr;
+    }
+    wire.moveTo(sx, by); wire.lineTo(sx, last); posts.push({ x: sx, t: by, b: last });
+  };
   cores.forEach(u => {
     const kids = u.kids.map(k => k.core.members[0]), m2 = u.members[2], bottom = rowY[u.depth] + rowH[u.depth];
+    if (u.grid) { gridLink(u, bottom); return; }
     if (!m2) { link(u.members[0], u.members[1], bottom, kids); return; }
     link(u.members[0], u.members[1], bottom, kids.filter(k => !P[k.id].half));
     link(u.members[0], m2, bottom, kids.filter(k => P[k.id].half));
@@ -2018,7 +2063,7 @@ function fillPanel0() {
   ['g-person', 'g-view'].concat(Object.keys(GROUPS).map(k => GROUPS[k])).forEach(g => { $(g).hidden = g !== show; });
   $('p-title').textContent = viewing ? 'Profile' : TITLES[selected] || 'Edit person'; $('p-back').hidden = !BACK[selected] && !(isPerson(selected) && editing);
   if (viewing) return;
-  if (selected === '#title') { if (document.activeElement !== $('f-title')) $('f-title').value = tree.title; $('f-title').disabled = !canShape(); return; }
+  if (selected === '#title') { if (document.activeElement !== $('f-title')) $('f-title').value = tree.title; if (document.activeElement !== $('f-title-ar')) $('f-title-ar').value = tree.titleAr || ''; $('f-title').disabled = $('f-title-ar').disabled = !canShape(); return; }
   if (selected === '#add') {
     const a = tree.people[tree.rootId], b = a.partner && tree.people[a.partner];
     $('side-a').textContent = 'On the side of ' + label(a);
@@ -2312,7 +2357,7 @@ hits.addEventListener('click', e => {
 $('p-close').onclick = $('p-done').onclick = closePanel;
 $('p-back').onclick = () => { if (isPerson(selected) && editing) { editing = false; fillPanel(); panel.scrollTop = 0; return; } openPanel(BACK[selected] || '#more'); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden && !document.querySelector('dialog[open]')) closePanel(); });
-panel.addEventListener('focusin', e => { if (e.target.matches('#g-person input,#g-person select,#g-person textarea,#f-title')) armed = true; });
+panel.addEventListener('focusin', e => { if (e.target.matches('#g-person input,#g-person select,#g-person textarea,#f-title,#f-title-ar')) armed = true; });
 TEXT.forEach(k => $(k[0]).addEventListener('input', () => { if (isPerson(selected) && canEdit(selected)) typed(() => { tree.people[selected][k[1]] = str($(k[0]).value, k[2]); }); }));
 bornIn.on(() => { if (isPerson(selected) && canEdit(selected)) typed(() => { tree.people[selected].born = bornIn.get(); }); });
 $('f-dead').addEventListener('change', () => {
@@ -2323,6 +2368,7 @@ $('f-dead').addEventListener('change', () => {
 diedIn.on(() => { if (isPerson(selected) && canEdit(selected)) typed(() => { const p = tree.people[selected]; p.died = diedIn.get(); if (p.died) p.dead = true; }); });
 wedIn.on(() => { if (!isPerson(selected)) return; const ck = coupleKey(selected); if (ck && canEdit(ck)) typed(() => { tree.people[ck].wed = wedIn.get(); }); });
 $('f-title').addEventListener('input', () => { if (canShape()) typed(() => { tree.title = str($('f-title').value, 48); }); });
+$('f-title-ar').addEventListener('input', () => { if (canShape()) typed(() => { tree.titleAr = str($('f-title-ar').value, 48); }); });
 $('f-main').addEventListener('change', () => { const id = selected, on = $('f-main').checked; if (!isPerson(id) || !canShape()) return; change(() => { Object.keys(tree.people).forEach(k => { tree.people[k].featured = false; }); tree.people[id].featured = on; }); fillPanel(); });
 $('f-details').addEventListener('change', () => { if (canShape()) change(() => { tree.busy = $('f-details').checked; }); });
 $('claim').onclick = () => { const id = selected; if (!isPerson(id) || !isIn() || tree.people[id].owner || tree.people[id].adminLock || myProfile()) return; change(() => { tree.people[id].owner = me.uid; }); fillPanel(); status('This is now your profile. You can lock it so only you can change it.', false, true); };

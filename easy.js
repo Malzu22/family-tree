@@ -247,7 +247,7 @@ function menuRows() {
 }
 
 LNG.add({ 'Add their own husband or wife and children (to their own profile only)': 'إضافة زوجهم أو زوجتهم وأبنائهم (إلى ملفهم فقط)',
-  'Profile pictures': 'صور الملف الشخصي', 'Tap one to put it in the frame.': 'اضغط على واحدة لوضعها في الإطار.',
+  'Title in Arabic': 'العنوان بالعربية',   'Profile pictures': 'صور الملف الشخصي', 'Tap one to put it in the frame.': 'اضغط على واحدة لوضعها في الإطار.',
   'Tap one to put it in the frame. × deletes it.': 'اضغط على واحدة لوضعها في الإطار، و× تحذفها.', 'Profile picture': 'صورة الملف الشخصي',
   'in the frame': 'في الإطار', 'Put profile picture': 'ضع صورة الملف الشخصي', 'Delete this picture': 'حذف هذه الصورة',
   'Tap again to delete this picture': 'اضغط مرة أخرى لحذف هذه الصورة', 'Tap × again to delete this picture.': 'اضغط × مرة أخرى لحذف هذه الصورة.',

@@ -298,3 +298,13 @@ dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px);-webkit-ba
 .pv-photo,.pv-photo.pv-mourn{position:relative;display:block;padding:0;border:3px solid #d9b25f;border-image:linear-gradient(140deg,#f6e2a6,#b98a35 36%,#f0d58a 62%,#8a6524) 1;
   background:#050403;box-shadow:0 0 0 1px #000,0 12px 34px rgba(0,0,0,.7);overflow:hidden}
 .pv-photo img,.pv-photo .pv-mono{position:absolute;top:8px;left:8px;width:calc(100% - 16px);height:calc(100% - 16px);outline:1px solid rgba(217,178,95,.85)}
+
+/* phones: the buttons in one row that slides sideways, so the tree gets the screen */
+@media (max-width:600px){
+  .bar{flex-wrap:nowrap;flex-direction:column;align-items:stretch;gap:6px;padding-block:8px}
+  .bar .status{flex:none;font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;padding-bottom:2px}
+  .tools::-webkit-scrollbar{display:none}
+  .tools>*{flex:none}
+  .tool,.zoom button{min-height:40px;white-space:nowrap}
+}
