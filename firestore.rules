@@ -10,6 +10,7 @@ rules_version = '2';
 //   people/{id}      one profile per person, with its owner and its two locks
 //                    (people/m_{uid} is a hidden profile that gives each relative an album for their news and voice photos)
 //   photos/{id}      the frame photo of that person
+//   photos/{id}/saved/{pic}   every profile picture that person has had, to switch between
 //   albums/{id}/items/{photo}   that person's extra photos
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -67,6 +68,22 @@ service cloud.firestore {
     function ownerAfter() { return request.resource.data.get('owner', null); }
     function ownerBefore() { return resource.data.get('owner', null); }
 
+    // switching between saved profile pictures: the frame photo is a copy of one of that person's saved pictures
+    function ownPictureBack(pid) {
+      return isMember() && ownsPerson(pid) && personOf(pid).get('adminLock', false) != true
+        && request.resource.data.keys().hasOnly(['data', 'at', 'sid'])
+        && request.resource.data.sid is string && request.resource.data.sid.size() > 0
+        && exists(/databases/$(database)/documents/photos/$(pid)/saved/$(request.resource.data.sid))
+        && get(/databases/$(database)/documents/photos/$(pid)/saved/$(request.resource.data.sid)).data.data == request.resource.data.data;
+    }
+    // and the profile only points at a frame photo that came from there
+    function pickedOwnPicture(pid) {
+      return ownerBefore() == uid()
+        && existsAfter(/databases/$(database)/documents/photos/$(pid))
+        && getAfter(/databases/$(database)/documents/photos/$(pid)).data.get('sid', '') != ''
+        && getAfter(/databases/$(database)/documents/photos/$(pid)).data.get('at', 0) == request.resource.data.get('photoAt', -1);
+    }
+
     match /config/site {
       allow read: if true;
       allow create: if signedIn() && request.resource.data.adminUid == uid();
@@ -122,7 +139,7 @@ service cloud.firestore {
                   && request.resource.data.get('adminLock', false) == resource.data.get('adminLock', false)
                   && ownerAfter() == ownerBefore()
                   && (request.resource.data.get('selfLock', false) == resource.data.get('selfLock', false) || ownerBefore() == uid())
-                  && (photosOk() || !changed().hasAny(['photoAt', 'fx', 'fy', 'z'])))));
+                  && (photosOk() || !changed().hasAny(['photoAt', 'fx', 'fy', 'z']) || pickedOwnPicture(pid)))));
       allow delete: if isAdmin()
         || (isMember() && resource.data.get('adminLock', false) != true
             && ((shapeOk() && (ownerBefore() == null || ownerBefore() == uid())) || ownAlbum(pid)));
@@ -131,6 +148,17 @@ service cloud.firestore {
     match /photos/{pid} {
       allow read: if canRead();
       allow write: if isAdmin() || (photosOk() && mayEdit(personOf(pid), pid));
+      // the person themselves may put back one of their own saved pictures, exactly as it was saved
+      allow create, update: if ownPictureBack(pid);
+
+      match /saved/{pic} {
+        allow read: if canRead();
+        allow create, delete: if isAdmin() || (photosOk() && mayEdit(personOf(pid), pid));
+        // the person themselves may only change how a saved picture of theirs is framed
+        allow update: if isAdmin() || (photosOk() && mayEdit(personOf(pid), pid))
+          || (isMember() && ownsPerson(pid) && personOf(pid).get('adminLock', false) != true
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fx', 'fy', 'z']));
+      }
     }
 
     match /albums/{pid}/items/{item} {

@@ -121,6 +121,9 @@ const find = el('button', { class: 'tool', id: 'find-btn', type: 'button', text:
 $('more').before(find);
 const home = el('button', { class: 'tool gilt', id: 'home-tree', type: 'button', onclick: () => FT.showTree('tree') }); home.hidden = true;
 $('undo').before(home);
+/* the whole family, every tree together, one tap from anywhere; while it is on screen the button above takes you back */
+const allB = el('button', { class: 'tool gilt', id: 'all-btn', type: 'button', onclick: () => { if (FT.tree && !FT.viewAll()) FT.showTree(FT.ALL); } }); allB.hidden = true;
+home.before(allB);
 /* edit mode: tap a person, then choose what to add next to them */
 const quickB = el('button', { class: 'tool', id: 'quick-btn', type: 'button', 'aria-pressed': 'false', onclick: () => { FT.setQuick(!FT.quick); } }); quickB.hidden = true;
 find.before(quickB);
@@ -174,6 +177,8 @@ const sync = () => {
   quickB.classList.toggle('gilt', FT.quick); quickB.setAttribute('aria-pressed', FT.quick ? 'true' : 'false');
   const main = FT.treeList().find(t => t.id === 'tree');
   home.hidden = FT.treeId === 'tree' || !main;
+  allB.hidden = !FT.tree || FT.viewAll() || FT.treeList().length < 2;
+  allB.textContent = P('Whole family', 'العائلة كلها');
   if (main) home.textContent = (LNG.ar ? '→ ' : '← ') + (LNG.ar && main.titleAr ? main.titleAr : main.title);
 };
 
@@ -189,7 +194,7 @@ function openHelp() {
     [P('Find someone', 'البحث عن شخص'), P('lets you type a name and jump straight to them.', 'تتيح لك كتابة اسم والانتقال إليه مباشرة.')],
     [P('Edit mode', 'وضع التعديل'), P('lets you tap anyone and add a brother, sister, child, husband or wife, parents, a pet or a friend right away.', 'يتيح لك الضغط على أي شخص وإضافة أخ أو أخت أو ابن أو زوج أو الوالدين أو حيوان أليف أو صديق مباشرة.')],
     [P('More', 'المزيد'), P('has birthdays, family news, recipes, the map and the slideshow.', 'فيه أعياد الميلاد وأخبار العائلة والأطباق والخريطة وعرض الصور.')],
-    [P('Family trees', 'أشجار العائلة'), P('in More shows each side of the family on its own: a mother’s family, a wife’s family. “The whole family” puts them all together.', 'في «المزيد» تعرض كل جانب من العائلة وحده: عائلة الأم، عائلة الزوجة. و«العائلة كلها» تجمعهم معًا.')],
+    [P('Whole family', 'العائلة كلها'), P('at the top puts every side of the family together in one tree. Family trees in More shows each side on its own: a mother’s family, a wife’s family.', 'في الأعلى تجمع كل جوانب العائلة في شجرة واحدة. و«أشجار العائلة» في «المزيد» تعرض كل جانب وحده: عائلة الأم، عائلة الزوجة.')],
     ['عربي / English', P('switches the whole site between Arabic and English.', 'يبدّل الموقع كله بين العربية والإنجليزية.')]
   ];
   const ol = el('ol', { class: 'help-steps' });
@@ -231,6 +236,14 @@ function menuRows() {
 }
 
 LNG.add({ 'Add their own husband or wife and children (to their own profile only)': 'إضافة زوجهم أو زوجتهم وأبنائهم (إلى ملفهم فقط)',
+  'Profile pictures': 'صور الملف الشخصي', 'Tap one to put it in the frame.': 'اضغط على واحدة لوضعها في الإطار.',
+  'Tap one to put it in the frame. × deletes it.': 'اضغط على واحدة لوضعها في الإطار، و× تحذفها.', 'Profile picture': 'صورة الملف الشخصي',
+  'in the frame': 'في الإطار', 'Put profile picture': 'ضع صورة الملف الشخصي', 'Delete this picture': 'حذف هذه الصورة',
+  'Tap again to delete this picture': 'اضغط مرة أخرى لحذف هذه الصورة', 'Tap × again to delete this picture.': 'اضغط × مرة أخرى لحذف هذه الصورة.',
+  'Picture deleted': 'تم حذف الصورة', 'The picture could not be deleted. Try again.': 'تعذّر حذف الصورة. حاول مرة أخرى.',
+  'That picture could not be put in the frame. Try again.': 'تعذّر وضع الصورة في الإطار. حاول مرة أخرى.',
+  'Taken out of the frame. It is still among the profile pictures.': 'أُزيلت من الإطار، وما زالت بين صور الملف الشخصي.',
+  'Remove from frame': 'إزالة من الإطار',
   'Add a QR code that opens the live tree': 'إضافة رمز QR يفتح الشجرة على الموقع', 'Edit mode: tap a person to add family next to them.': 'وضع التعديل: اضغط على أي شخص لإضافة أقاربه بجانبه.',
   'Add family friend': 'إضافة صديق للعائلة', 'Add pet': 'إضافة حيوان أليف', 'Pet': 'حيوان أليف', 'Family friend': 'صديق العائلة',
   'Father-in-law': 'والد الزوج / الزوجة', 'Mother-in-law': 'والدة الزوج / الزوجة', 'The whole family': 'العائلة كلها', 'Removed': 'تم الحذف',
@@ -256,6 +269,6 @@ function bdayFigures() {
 }
 FT.on('panel', id => { if (id && FT.isPerson(id) && !FT.editing) drawView(id); if (id === '#more') menuRows(); if (id === '#bdays') setTimeout(bdayFigures, 0); });
 FT.on('ui', () => { sync(); firstHelp(); if (!$('g-more').hidden) menuRows(); if (FT.selected && FT.isPerson(FT.selected) && !FT.editing) drawView(FT.selected); });
-FT.on('lang', () => { if (FT.selected && FT.isPerson(FT.selected) && !FT.editing) drawView(FT.selected); if (helpD.open) openHelp(); });
+FT.on('lang', () => { sync(); if (FT.selected && FT.isPerson(FT.selected) && !FT.editing) drawView(FT.selected); if (helpD.open) openHelp(); });
 Object.assign(X, { openHelp });
 })();

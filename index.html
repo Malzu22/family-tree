@@ -147,7 +147,7 @@ dialog img{max-height:56vh;margin:0 auto 16px;display:block}
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
-<link rel="stylesheet" href="extras.css?v=35">
+<link rel="stylesheet" href="extras.css?v=36">
 </head>
 <body>
 
@@ -200,12 +200,17 @@ dialog img{max-height:56vh;margin:0 auto 16px;display:block}
         <div class="photo-side" id="photo-side">
           <label class="btn gilt" for="f-file" id="upload-text">Upload photo</label>
           <input class="sr" type="file" id="f-file" accept="image/*">
-          <button class="btn" id="photo-remove" type="button" hidden>Remove photo</button>
+          <button class="btn" id="photo-remove" type="button" hidden>Remove from frame</button>
           <button class="btn gilt" id="photo-suggest" type="button" hidden>Suggest a photo</button>
           <label class="range" id="zoom-row" hidden><span>Zoom</span><input type="range" id="f-zoom" min="1" max="3" step="0.01" value="1"></label>
         </div>
       </div>
       <p class="tip" id="crop-tip" hidden>Drag the photo to center the face.</p>
+      <div class="picks-box" id="picks-box" hidden>
+        <p class="lab" id="picks-h">Profile pictures</p>
+        <div class="picks" id="picks"></div>
+        <p class="tip" id="picks-tip">Tap one to put it in the frame.</p>
+      </div>
       <div class="field"><label for="f-name">Name</label><input type="text" id="f-name" maxlength="60" autocomplete="off"></div>
       <div class="field"><label for="f-ar">Name in Arabic</label><input type="text" id="f-ar" maxlength="60" autocomplete="off" dir="auto" lang="ar"></div>
       <div class="field"><label for="f-nick">Nickname or other name</label><input type="text" id="f-nick" maxlength="40" autocomplete="off"></div>
@@ -424,11 +429,11 @@ dialog img{max-height:56vh;margin:0 auto 16px;display:block}
 <script src="places-ar.js?v=10"></script>
 <script src="i18n.js?v=13"></script>
 <script src="kin.js?v=18"></script>
-<script src="app.js?v=37"></script>
+<script src="app.js?v=38"></script>
 <script src="extras.js?v=18"></script>
 <script src="extras2.js?v=25"></script>
 <script src="extras3.js?v=19"></script>
 <script src="qrcode.js?v=18"></script>
-<script src="easy.js?v=29"></script>
+<script src="easy.js?v=30"></script>
 </body>
 </html>

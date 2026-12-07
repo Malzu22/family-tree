@@ -87,7 +87,8 @@ function LocalBackend() {
     return admin(u) || member(u) || !!(D['config/site'] && D['config/site'].publicView);
   };
   /* the same rules as firestore.rules, in the same order */
-  function may(o, u) {
+  function may(o, u, batch) {
+    const after = path => { const b = (batch || []).filter(x => x.path === path).pop(); return b ? (b.op === 'del' ? null : b.data) : D[path] || null; };
     const seg = o.path.split('/'), col = seg[0], id = seg[1], old = D[o.path] || null, data = o.data || {}, del = o.op === 'del';
     const S0 = D['config/site'] || {}, locked = !!(D['meta/tree'] && D['meta/tree'].locked), inn = member(u);
     const pm = (k, d) => { const q = S0.perms || {}; return typeof q[k] === 'boolean' ? q[k] : d; };
@@ -124,9 +125,19 @@ function LocalBackend() {
       const was = old.owner || null, now = data.owner || null;
       if (!was && now === u && only(['owner'])) return true;
       if (was === u && only(['owner', 'selfLock']) && (now === u || now === null)) return true;
-      return edit(old, id) && !!data.adminLock === !!old.adminLock && now === was && (!!data.selfLock === !!old.selfLock || was === u) && (pm('photos', false) || !any(['photoAt', 'fx', 'fy', 'z']));
+      const ph = after('photos/' + id), picked = was === u && !!ph && !!ph.sid && ph.at === data.photoAt;
+      return edit(old, id) && !!data.adminLock === !!old.adminLock && now === was && (!!data.selfLock === !!old.selfLock || was === u) && (pm('photos', false) || !any(['photoAt', 'fx', 'fy', 'z']) || picked);
     }
-    if (col === 'photos') return admin(u) || (pm('photos', false) && edit(D['people/' + id], id));
+    if (col === 'photos') {
+      const P0 = D['people/' + id], full = admin(u) || (pm('photos', false) && edit(P0, id)), own = inn && !!P0 && P0.owner === u && !P0.adminLock;
+      if (seg.length === 2) {
+        if (full) return true;
+        const saved = !del && typeof data.sid === 'string' && data.sid ? D['photos/' + id + '/saved/' + data.sid] : null;
+        return own && !del && Object.keys(data).every(k => ['data', 'at', 'sid'].includes(k)) && !!saved && saved.data === data.data;
+      }
+      if (seg.length === 4 && seg[2] === 'saved') return full || (own && !!old && !del && only(['fx', 'fy', 'z']));
+      return false;
+    }
     if (col === 'albums') return edit(D['people/' + id], id);
     return false;
   }
@@ -158,7 +169,7 @@ function LocalBackend() {
       const u = uidNow();
       /* a merge keeps the fields it does not name, so the rules see the whole document it would leave behind */
       ops = ops.map(o => o.op === 'merge' ? { op: 'set', path: o.path, data: Object.assign({}, D[o.path] || {}, o.data) } : o);
-      if (!ops.every(o => may(o, u))) return Promise.reject({ code: 'permission-denied' });
+      if (!ops.every(o => may(o, u, ops))) return Promise.reject({ code: 'permission-denied' });
       ops.forEach(o => { if (o.op === 'del') delete D[o.path]; else D[o.path] = copy(o.data); });
       keep(); fire(); return Promise.resolve();
     },
@@ -322,7 +333,7 @@ function loadPhotos() {
     if (!at) { if (have && !have.pending) delete photos[id]; return; }
     if ((have && (have.at === at || have.pending)) || fetching[id] === at) return;
     fetching[id] = at;
-    be.getPhoto(id, at).then(d => { delete fetching[id]; if (d && okPhoto(d.data) && tree && tree.people[id] && tree.people[id].photoAt === at) setPhoto(id, d.data, at); }, () => { delete fetching[id]; });
+    be.getPhoto(id, at).then(d => { delete fetching[id]; if (d && okPhoto(d.data) && tree && tree.people[id] && tree.people[id].photoAt === at) setPhoto(id, d.data, at, false, d.sid); }, () => { delete fetching[id]; });
   });
   Object.keys(photos).forEach(id => { if (!tree.people[id]) delete photos[id]; });
 }
@@ -600,9 +611,9 @@ function typed(fn) { if (armed) { pushUndo(); armed = false; } fn(); touch(true)
 function change(fn) { pushUndo(); fn(); tree = sanitize(tree) || tree; touch(); }
 
 /* ---------- photos ---------- */
-function setPhoto(id, data, at, pending) {
+function setPhoto(id, data, at, pending, sid) {
   const img = new Image();
-  img.onload = () => { photos[id] = { data, img, at, pending: !!pending }; if (pending) renderSoon(); else renderLater(150); if (selected === id) updateCrop(); };
+  img.onload = () => { photos[id] = { data, img, at, pending: !!pending, sid: sid || null }; if (pending) renderSoon(); else renderLater(150); if (selected === id) updateCrop(); };
   img.src = data;
 }
 const okPhoto = d => typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(d) && d.length < 360000;
@@ -624,12 +635,22 @@ const readPhoto = file => new Promise((yes, no) => {
   fr.onload = () => { const img = new Image(); img.onerror = () => no(new Error('type')); img.onload = () => { const d = shrink(img); if (okPhoto(d)) yes(d); else no(new Error('size')); }; img.src = fr.result; };
   fr.readAsDataURL(file);
 });
-function setMain(id, data) {
-  if (!photoOk(id)) { deny(); return Promise.reject({ code: 'permission-denied' }); }
-  const at = Date.now();
-  Object.assign(tree.people[id], { fx: .5, fy: .3, z: 1, photoAt: at });
-  setPhoto(id, data, at, true); status('Saving the photo…', false, true);
-  return save([{ op: 'set', path: 'photos/' + id, data: { data, at } }]).then(() => { if (photos[id]) photos[id].pending = false; }, e => { delete photos[id]; if (tree) loadPhotos(); renderSoon(); updateCrop(); throw e; });
+/* Putting a picture in the frame never throws the old one away: both stay among that person's profile pictures,
+   each with the way it was framed, so anyone allowed can switch back later. */
+function setMain(id, data, pick) {
+  const own = !photoOk(id) && !!pick && ownPick(id);
+  if (!photoOk(id) && !own) { deny(); return Promise.reject({ code: 'permission-denied' }); }
+  const p = tree.people[id], prev = photos[id] && photos[id].data ? photos[id] : null, prevCrop = { fx: p.fx, fy: p.fy, z: p.z };
+  const same = !pick && picks.id === id ? picks.items.find(x => x.data === data) : null, from = pick || same;
+  const at = Date.now(), sid = from ? from.id : 's' + at;
+  const num = (v, d, lo, hi) => typeof v === 'number' && isFinite(v) ? clamp(v, lo, hi) : d;
+  const crop = pick ? { fx: num(pick.fx, .5, 0, 1), fy: num(pick.fy, .3, 0, 1), z: num(pick.z, 1, 1, 3) } : { fx: .5, fy: .3, z: 1 };
+  Object.assign(p, crop, { photoAt: at });
+  setPhoto(id, data, at, true, sid); status('Saving the photo…', false, true);
+  return save([{ op: 'set', path: 'photos/' + id, data: { data, at, sid } }]).then(() => {
+    if (photos[id]) photos[id].pending = false;
+    keepPicks(id, prev && prev.data !== data ? prev : null, prevCrop, from ? null : { id: sid, data, at, fx: crop.fx, fy: crop.fy, z: crop.z });
+  }, e => { delete photos[id]; if (tree) loadPhotos(); renderSoon(); updateCrop(); throw e; });
 }
 function takeFile(file) {
   const id = selected;
@@ -640,8 +661,10 @@ function takeFile(file) {
 }
 function dropPhoto(id) {
   if (!photoOk(id)) { deny(); return; }
-  delete photos[id]; tree.people[id].photoAt = 0; renderSoon(); updateCrop();
-  saveNow([{ op: 'del', path: 'photos/' + id }]);
+  const prev = photos[id] && photos[id].data ? photos[id] : null, p = tree.people[id], prevCrop = { fx: p.fx, fy: p.fy, z: p.z };
+  delete photos[id]; p.photoAt = 0; renderSoon(); updateCrop();
+  if (prev) keepPicks(id, prev, prevCrop, null);
+  saveNow([{ op: 'del', path: 'photos/' + id }]).then(() => { if (prev && !$('status').classList.contains('err')) status('Taken out of the frame. It is still among the profile pictures.'); });
 }
 const hasPhoto = () => !!(isPerson(selected) && photos[selected] && photos[selected].img);
 function cropBox() {
@@ -654,12 +677,85 @@ function updateCrop() {
   img.hidden = !has; $('crop-empty').hidden = has; $('photo-remove').hidden = !has || !ok; $('zoom-row').hidden = !has || !ok; $('crop-tip').hidden = !has || !ok;
   $('upload-text').textContent = has ? 'Replace photo' : 'Upload photo'; $('upload-text').hidden = !ok;
   $('photo-suggest').hidden = ok || !isIn() || !isPerson(selected);
+  drawPicks();
   if (!has) { img.removeAttribute('src'); return; }
   if (img.src !== photos[selected].data) img.src = photos[selected].data;
   const p = tree.people[selected], d = cropBox(); if (!d.fw) return;
   img.style.width = d.dw + 'px'; img.style.height = d.dh + 'px';
   img.style.left = -(d.dw - d.fw) * p.fx + 'px'; img.style.top = -(d.dh - d.fh) * p.fy + 'px';
   $('f-zoom').value = p.z;
+}
+
+/* ---------- each person's profile pictures ---------- */
+const picksPath = id => 'photos/' + id + '/saved';
+let picks = { id: null, items: [], loading: false, off: false }, pickSure = null, pickSureT = 0;
+/* the person themselves may switch between the pictures the admin already put in their frame */
+const ownPick = id => !!(me && isIn() && tree && tree.people[id] && tree.people[id].owner === me.uid && !tree.people[id].adminLock && !viewAll());
+const canPick = id => photoOk(id) || ownPick(id);
+function loadPicks(id) {
+  picks = { id, items: [], loading: true, off: false }; drawPicks();
+  be.list(picksPath(id)).then(rows => {
+    if (picks.id !== id) return;
+    picks.items = rows.filter(x => okPhoto(x.data)).sort((a, b) => (+b.at || 0) - (+a.at || 0)); picks.loading = false; drawPicks();
+  }, () => { if (picks.id === id) { picks.loading = false; picks.off = true; drawPicks(); } });
+}
+/* after a change of picture: the one leaving the frame keeps its framing, a new one joins the choices */
+function keepPicks(id, prev, prevCrop, fresh) {
+  const ops = [], here = picks.id === id && !picks.loading && !picks.off, crop = { fx: prevCrop.fx, fy: prevCrop.fy, z: prevCrop.z };
+  if (prev) {
+    const known = here && prev.sid && picks.items.find(x => x.id === prev.sid);
+    if (known) { Object.assign(known, crop); ops.push({ op: 'merge', path: picksPath(id) + '/' + known.id, data: crop }); }
+    else if (!prev.sid && photoOk(id)) {
+      const it = Object.assign({ id: 's' + (prev.at || Date.now()), data: prev.data, at: prev.at || Date.now() }, crop);
+      if (!(here && picks.items.some(x => x.id === it.id || x.data === it.data))) { ops.push({ op: 'set', path: picksPath(id) + '/' + it.id, data: { data: it.data, at: it.at, fx: it.fx, fy: it.fy, z: it.z } }); if (here) picks.items.push(it); }
+    }
+  }
+  if (fresh && photoOk(id)) { ops.push({ op: 'set', path: picksPath(id) + '/' + fresh.id, data: { data: fresh.data, at: fresh.at, fx: fresh.fx, fy: fresh.fy, z: fresh.z } }); if (here) picks.items.push(Object.assign({}, fresh)); }
+  if (here) { picks.items.sort((a, b) => (+b.at || 0) - (+a.at || 0)); drawPicks(); }
+  if (ops.length) be.commit(ops).catch(() => { if (picks.id === id) loadPicks(id); });
+}
+function usePick(it) {
+  const id = picks.id;
+  if (!isPerson(id) || !it || !canPick(id)) { deny(); return; }
+  if (photos[id] && photos[id].sid === it.id) return;
+  setMain(id, it.data, it).then(() => { status('Saved'); updateCrop(); }, () => status('That picture could not be put in the frame. Try again.', true));
+}
+function dropPick(it) {
+  const id = picks.id;
+  if (!photoOk(id)) { deny(); return; }
+  picks.items = picks.items.filter(x => x !== it); drawPicks();
+  be.commit([{ op: 'del', path: picksPath(id) + '/' + it.id }]).then(() => status('Picture deleted'), () => { status('The picture could not be deleted. Try again.', true); loadPicks(id); });
+}
+function drawPicks() {
+  const box = $('picks-box'), row = $('picks'), id = picks.id;
+  if (!box) return;
+  const cur = photos[id] && photos[id].sid, show = !picks.off && isPerson(selected) && selected === id && canPick(id) && picks.items.some(x => x.id !== cur);
+  box.hidden = !show; row.textContent = '';
+  if (!show) return;
+  const del = photoOk(id);
+  picks.items.forEach((it, i) => {
+    const on = it.id === cur, tile = document.createElement('div'), b = document.createElement('button'), im = document.createElement('img');
+    tile.className = 'pick' + (on ? ' on' : '');
+    b.type = 'button'; b.className = 'pick-use'; im.alt = ''; im.src = it.data; b.appendChild(im);
+    b.setAttribute('aria-label', on ? LNG.t('Profile picture') + ' ' + (i + 1) + ', ' + LNG.t('in the frame') : LNG.t('Put profile picture') + ' ' + (i + 1) + ' ' + LNG.t('in the frame'));
+    if (on) b.setAttribute('aria-current', 'true');
+    b.onclick = () => usePick(it);
+    tile.appendChild(b);
+    if (del && !on) {
+      const x = document.createElement('button'), sure = pickSure === it;
+      x.type = 'button'; x.className = 'pick-x' + (sure ? ' sure' : ''); x.textContent = '×';
+      x.setAttribute('aria-label', LNG.t(sure ? 'Tap again to delete this picture' : 'Delete this picture'));
+      x.onclick = () => {
+        clearTimeout(pickSureT);
+        if (pickSure === it) { pickSure = null; dropPick(it); return; }
+        pickSure = it; drawPicks(); status('Tap × again to delete this picture.');
+        pickSureT = setTimeout(() => { pickSure = null; drawPicks(); }, 3500);
+      };
+      tile.appendChild(x);
+    }
+    row.appendChild(tile);
+  });
+  $('picks-tip').textContent = LNG.t(del ? 'Tap one to put it in the frame. × deletes it.' : 'Tap one to put it in the frame.');
 }
 
 /* ---------- each person's extra photos ---------- */
@@ -1580,13 +1676,15 @@ function savePicture(print) {
 async function makeBackup() {
   if (!isAdmin()) { deny(); return; }
   status('Preparing the backup…', false, true);
-  const out = { kind: 'family-tree-backup', v: 2, savedAt: new Date().toISOString(), tree: JSON.parse(JSON.stringify(tree)), photos: {}, albums: {} };
+  const out = { kind: 'family-tree-backup', v: 2, savedAt: new Date().toISOString(), tree: JSON.parse(JSON.stringify(tree)), photos: {}, albums: {}, picks: {} };
   for (const id of Object.keys(tree.people)) {
     try {
       const at = tree.people[id].photoAt;
       if (at) { const d = photos[id] || await be.getPhoto(id, at); if (d && okPhoto(d.data)) out.photos[id] = d.data; }
       const items = (await be.list(albumPath(id))).map(x => x.data).filter(okPhoto);
       if (items.length) out.albums[id] = items;
+      const kept = (await be.list(picksPath(id)).catch(() => [])).filter(x => okPhoto(x.data)).map(x => ({ id: x.id, data: x.data, at: +x.at || 0, fx: x.fx, fy: x.fy, z: x.z }));
+      if (kept.length) out.picks[id] = kept;
     } catch (e) {}
   }
   download(new Blob([JSON.stringify(out)], { type: 'application/json' }), fileName() + ' backup.json');
@@ -1595,7 +1693,7 @@ async function makeBackup() {
 async function restoreBackup(b) {
   if (!isAdmin()) { deny(); return; }
   const next = sanitize(b.tree); if (!next) return;
-  const ph = b.photos && typeof b.photos === 'object' ? b.photos : {}, al = b.albums && typeof b.albums === 'object' ? b.albums : {}, now = Date.now();
+  const ph = b.photos && typeof b.photos === 'object' ? b.photos : {}, al = b.albums && typeof b.albums === 'object' ? b.albums : {}, pk = b.picks && typeof b.picks === 'object' ? b.picks : {}, now = Date.now();
   Object.keys(next.people).forEach(id => {
     const p = next.people[id];
     p.photoAt = okPhoto(ph[id]) ? now : 0;
@@ -1606,9 +1704,16 @@ async function restoreBackup(b) {
   try {
     await save();
     for (const id of Object.keys(next.people)) {
+      const kept = Array.isArray(pk[id]) ? pk[id].filter(x => x && okPhoto(x.data) && typeof x.id === 'string' && /^[\w-]{1,40}$/.test(x.id)).slice(0, 40) : [];
+      for (const x of kept) {
+        const c = { data: x.data, at: +x.at || now };
+        ['fx', 'fy', 'z'].forEach(k => { if (typeof x[k] === 'number' && isFinite(x[k])) c[k] = x[k]; });
+        await be.commit([{ op: 'set', path: picksPath(id) + '/' + x.id, data: c }]).catch(() => {});
+      }
       if (okPhoto(ph[id])) {
-        setPhoto(id, ph[id], now, true);
-        await be.commit([{ op: 'set', path: 'photos/' + id, data: { data: ph[id], at: now } }]);
+        const from = kept.find(x => x.data === ph[id]), d = { data: ph[id], at: now }; if (from) d.sid = from.id;
+        setPhoto(id, ph[id], now, true, d.sid);
+        await be.commit([{ op: 'set', path: 'photos/' + id, data: d }]);
         if (photos[id]) photos[id].pending = false;
       }
       const extra = Array.isArray(al[id]) ? al[id].filter(okPhoto).slice(0, 24) : [];
@@ -1780,6 +1885,7 @@ function openPanel(id, typeName) {
   selected = id; armed = false; panel.hidden = false; fillPanel(); renderSoon();
   if (!selected) return;
   if (isPerson(id) && (fresh || album.id !== id)) loadAlbum(id);
+  if (isPerson(id) && (fresh || picks.id !== id)) loadPicks(id); else drawPicks();
   if (fresh) panel.scrollTop = 0;
   if (!typeName) panel.focus({ preventScroll: true });
   requestAnimationFrame(() => requestAnimationFrame(() => {
