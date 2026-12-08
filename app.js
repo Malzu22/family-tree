@@ -264,6 +264,8 @@ function mergedMeta() {
     if ((a === root || a === rootMate) && !links[a].up && !links[r2]) {
       const mate = L2[r2].partner && !links[L2[r2].partner] ? L2[r2].partner : null;
       links[r2] = { partner: mate, up: null, kids: [], sibs: [] }; if (mate) links[mate] = blankL(); links[a].up = r2;
+      /* the grandparents' own brothers and sisters, kept beside them */
+      [r2, mate].forEach(g => { if (!g || !L2[g]) return; const ss = (L2[g].sibs || []).filter(x => !links[x] && L2[x]); ss.forEach(copy); links[g].sibs = ss; });
     }
   });
   return { v: 1, title: 'The whole family', titleAr: 'العائلة كلها', theme: main.theme, details: main.details, busy: main.busy, moments: main.moments, locked: true, rootId: root, featured: main.featured, links, sections, sides };
@@ -1011,7 +1013,7 @@ function sanitize(d) {
       if (p.partner2 && (!p.partner || p.partner2 === p.partner || !visit(p.partner2, 'partner2'))) p.partner2 = null;
     }
     if (!isUp && (kind === 'root' || kind === 'rootPartner') && p.up && visit(p.up, 'up')) { /* kept */ } else p.up = null;
-    p.sibs = !isUp && kind !== 'partner2' && (kind === 'root' || isP) ? p.sibs.filter(s => visit(s, 'sib')) : [];
+    p.sibs = kind !== 'partner2' && (kind === 'root' || isP || isUp) ? p.sibs.filter(s => visit(s, 'sib')) : [];
     p.kids = !isUp && !isP ? p.kids.filter(k => visit(k, 'kid')) : [];
     return true;
   };
@@ -1365,6 +1367,21 @@ function layoutOne(skip, compact) {
   });
   if (ups.length === 2) { const over = ups[0].x + ups[0].unitW + SG - ups[1].x; if (over > 0) { ups[0].x -= over / 2; ups[1].x += over / 2; } }
   ups.forEach(setM);
+  /* the grandparents' own brothers and sisters stand beside them on the same row: the husband's to the left,
+     the wife's to the right, each joined to them by a short line above */
+  const upSibs = [];
+  ups.forEach(u => {
+    const ms = u.members, lo = ms.reduce((p, m) => m.x < p.x ? m : p), hi = ms.reduce((p, m) => m.x + m.w > p.x + p.w ? m : p);
+    [[ms[0], ms[0] === hi && ms.length > 1 ? 1 : -1], [ms[1], 1]].forEach(([m, dir]) => {
+      if (!m || !P[m.id]) return;
+      let edge = dir < 0 ? lo.x : hi.x + hi.w;
+      (P[m.id].sibs || []).filter(ok).forEach(sid => {
+        seen.add(sid); const q = measure(sid);
+        q.x = dir < 0 ? edge - SG - q.w : edge + SG; edge = dir < 0 ? q.x : q.x + q.w;
+        q.y = m.y + (m.ph - q.ph) / 2; q.cx = q.x + q.w / 2; q.px = q.cx - q.pw / 2; q.py = q.y; members.push(q); upSibs.push([m, q]);
+      });
+    });
+  });
 
   const minX = Math.min(...members.map(m => m.x)), maxX = Math.max(...members.map(m => m.x + m.w));
   const inner = Math.max(maxX - minX, 600), W = Math.round(inner + 2 * PADX), sh = PADX - minX + (inner - (maxX - minX)) / 2;
@@ -1373,6 +1390,7 @@ function layoutOne(skip, compact) {
   /* the branches: smooth gold curves. A couple's two lines sweep together under them; a few children hang from that point
      on their own curves, a big family hangs from a bar with rounded shoulders. Small gold leaves grow here and there. */
   const wire = new Path2D(), leaves = [], notes = [], segs = [], joints = [], bars = [], posts = [], R = 16;
+  upSibs.forEach(([m, q]) => { const yb = Math.min(m.py, q.py) - 14; wire.moveTo(m.cx, m.py); wire.lineTo(m.cx, yb); wire.lineTo(q.cx, yb); wire.lineTo(q.cx, q.py); });
   let nLeaf = 0;
   const drops = (xs, tops, by, ax) => {
     const lo = Math.min(...xs, ax == null ? Infinity : ax), hi = Math.max(...xs, ax == null ? -Infinity : ax);
@@ -2296,7 +2314,8 @@ function addPerson(kind, target, here) {
   const fam = !canShape() && ['spouse', 'child', 'pet'].includes(kind) && canFamily(sel);
   if (!canShape() && !fam) { deny(); return; }
   /* brothers and sisters of someone who married in belong on their own family's tree */
-  if (kind === 'sibling' && !here && !viewAll() && ['partner', 'rootPartner'].includes(kindOf(sel))) { addInlawSibling(sel); return; }
+  /* (the top couple's husband or wife gets them right beside, without parents above: a grandmother's sister) */
+  if (kind === 'sibling' && !here && !viewAll() && kindOf(sel) === 'partner') { addInlawSibling(sel); return; }
   const id = newId(), k = kindOf(sel), top = k === 'root' || k === 'rootPartner';
   change(() => {
     const P = tree.people;
@@ -2317,7 +2336,7 @@ function addPerson(kind, target, here) {
     else if (kind === 'parents') { const gm = newId(); P[gm] = blank('Grandmother'); P[id] = blank('Grandfather', { partner: gm }); p.up = id; }
     else if (k === 'kid') { P[id] = blank('Brother or sister', { half: !!p.half }); const a = P[parentOf(sel)].kids; a.splice(a.indexOf(sel) + 1, 0, id); }
     else if (k === 'sib') { const o = sibOwner(sel), ko = kindOf(o); P[id] = blank(ko === 'root' || ko === 'rootPartner' ? 'Uncle or aunt' : 'Brother or sister', { half: !!p.half }); const a = P[o].sibs; a.splice(a.indexOf(sel) + 1, 0, id); }
-    else { P[id] = blank(top ? 'Uncle or aunt' : 'Brother or sister'); p.sibs.push(id); }
+    else { P[id] = blank(top && k !== 'rootPartner' ? 'Uncle or aunt' : 'Brother or sister'); p.sibs.push(id); }
     if (fam && P[id]) P[id].by = me.uid;
   });
   openPanel(id, true);
