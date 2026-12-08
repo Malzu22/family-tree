@@ -460,6 +460,26 @@ function openLog() {
   });
 }
 
+/* ---------- for the admin: who has not claimed their profile yet ---------- */
+const unclaimed = () => { const R = FT.rawPeople; return Object.keys(R).filter(id => { const p = R[id]; return p && !/^m_/.test(id) && !p.owner && !p.pet && !p.dead && (p.name || p.ar || '').trim(); }); };
+function openUnclaimed() {
+  if (!FT.isAdmin()) return;
+  const go = (id, then) => { const run = () => { FT.closePanel(); FT.reveal(id); setTimeout(() => then(id), 350); }; dlg.close(); if (FT.tree && FT.tree.people[id]) run(); else Promise.resolve(FT.showTree(FT.ALL)).then(() => setTimeout(run, 600)); };
+  show(() => P('Who has not joined yet', 'مَن لم ينضمّ بعد'), box => {
+    const R = FT.rawPeople, ids = unclaimed().sort((a, b) => FT.label(R[a]).localeCompare(FT.label(R[b])));
+    const all = Object.keys(R).filter(id => !/^m_/.test(id) && R[id] && !R[id].pet && !R[id].dead && (R[id].name || R[id].ar || '').trim()), done = all.length - ids.length;
+    box.append(el('p', { text: P(ids.length + (ids.length === 1 ? ' person has' : ' people have') + ' not claimed their profile yet. ' + done + (done === 1 ? ' has.' : ' have.'), ids.length + ' لم يطالبوا بملفاتهم بعد، و' + done + ' فعلوا.') }),
+      el('p', { class: 'muted', text: P('Send someone their invite link: when they open it and sign in, the profile becomes theirs.', 'أرسل لأي شخص رابط دعوته: عندما يفتحه ويسجّل الدخول يصبح الملف له.') }));
+    const list = el('div', { class: 'unc-list' });
+    ids.forEach(id => list.append(el('div', { class: 'row', style: 'justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(217,178,95,.18)' },
+      el('span', { dir: 'auto', text: FT.label(R[id]) + (R[id].role ? ' · ' + R[id].role : '') }),
+      el('span', { class: 'row', style: 'gap:6px' },
+        btn(P('Show', 'عرض'), () => go(id, x => FT.openPanel(x))),
+        FT.secret && FT.secret.code ? btn(P('Invite link', 'رابط دعوة'), () => go(id, x => openInvite(x))) : null))));
+    box.append(list);
+  });
+}
+
 /* ---------- places on the page: the More menu, the person panel, the toolbar ---------- */
 function menu() {
   const g = $('g-more'); let box = $('x-menu');
@@ -468,6 +488,7 @@ function menu() {
   const row = (id, text, fn, n) => { const b = el('button', { class: 'rowb', id, type: 'button', onclick: fn }, el('span', { class: 'main', text })); if (n) b.append(el('span', { class: 'badge', text: String(n) })); box.append(b); };
   const inn = FT.isIn(), s = pending().length;
   if (s) row('x-sug', P('Suggested changes', 'تعديلات مقترحة'), openSuggestions, s);
+  if (FT.isAdmin()) row('x-unc', P('Who has not joined yet', 'مَن لم ينضمّ بعد'), openUnclaimed, unclaimed().length);
   if (inn) row('x-news', P('Family news', 'أخبار العائلة'), openNews, unread());
   if (inn) row('x-rec', P('Family recipes', 'أطباق العائلة'), openRecipes);
   const X3 = window.FTX3;
