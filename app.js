@@ -2089,6 +2089,8 @@ function fillPerson() {
     if (fam) {
       ['add-spouse', 'add-child', 'add-sibling', 'add-parents', 'add-friend', 'add-pet', 'add-halfsib', 'add-spouse2', 'add-child2', 'move-left', 'move-right', 'remove', 'remove-note', 'home-note'].forEach(k => { $(k).hidden = true; });
       kinds.forEach(k => { const b = $('add-' + k); if (b) b.hidden = false; });
+      /* in the whole family the admin can still remove someone: it is done on their own family's tree */
+      if (routing() && kind !== 'root' && homeTreeFor(id, 'sibling')) $('remove').hidden = false;
     }
   } $('remove-note').hidden = kind !== 'root' || !shape; $('confirm').hidden = true;
   updateCrop();
@@ -2534,7 +2536,15 @@ $('remove').onclick = () => {
   $('confirm').hidden = false; $('remove').hidden = true; $('confirm-no').focus();
 };
 $('confirm-no').onclick = () => { $('confirm').hidden = true; $('remove').hidden = false; };
-$('confirm-yes').onclick = () => removePerson(selected);
+$('confirm-yes').onclick = () => { if (viewAll()) routeRemove(selected); else removePerson(selected); };
+/* removing someone from the whole family view: open their own family's tree, remove them there, then come back */
+function routeRemove(id) {
+  const home = homeTreeFor(id, 'sibling'), back = treeId; if (!home || !routing()) { deny(); return; }
+  showTree(home).then(() => {
+    if (!tree || !tree.people[id]) { status('That person could not be found on their tree.', true); return; }
+    selected = id; returnTo = back; removePerson(id);
+  });
+}
 $('f-file').addEventListener('change', e => { takeFile(e.target.files && e.target.files[0]); e.target.value = ''; });
 $('f-album').addEventListener('change', e => { addAlbum(e.target.files); e.target.value = ''; });
 $('photo-remove').onclick = () => dropPhoto(selected);
