@@ -2244,7 +2244,7 @@ function addKinds(id) {
 }
 /* edit mode: tapping a person offers ways to add family straight away, instead of opening their profile */
 function setQuick(on) {
-  quickMode = !!on && canShape(); document.body.classList.toggle('quick-on', quickMode);
+  quickMode = !!on && (canShape() || routing()); document.body.classList.toggle('quick-on', quickMode);
   status(quickMode ? 'Edit mode: tap a person to add family next to them.' : hint(), false, quickMode); hook('ui');
 }
 /* the tree a new relative of this person is added on: brothers, sisters and parents on the tree with their parents,
@@ -2456,7 +2456,7 @@ function removeMember(uid) {
 /* ---------- wiring ---------- */
 hits.addEventListener('click', e => {
   const b = e.target.closest('.hit'); if (!b) return; if (b.dataset.id === '#title' && !canShape()) return;
-  if (quickMode && canShape() && isPerson(b.dataset.id) && typeof window.FT.quickTap === 'function') { window.FT.quickTap(b.dataset.id); return; }
+  if (quickMode && (canShape() || routing()) && isPerson(b.dataset.id) && typeof window.FT.quickTap === 'function') { window.FT.quickTap(b.dataset.id); return; }
   openPanel(b.dataset.id);
 });
 $('p-close').onclick = $('p-done').onclick = closePanel;

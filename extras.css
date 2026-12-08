@@ -127,8 +127,10 @@ body{background:#060504 url(art/paper.webp) repeat;background-size:900px}
 .panel,dialog,.gate-card{background:#0b0a08 url(art/paper.webp) repeat;background-size:900px}
 .tool,.zoom button,.btn,.rowb{background:rgba(16,14,11,.9);border-color:rgba(217,178,95,.32)}
 .tool:hover,.zoom button:hover,.btn:hover,.rowb:hover{border-color:var(--gold)}
-.tool.gilt,.btn.gilt,label.btn.gilt{background:#c99a45 url(art/gold.webp) center/256px;border-color:#7a5a22;color:#1a1105;font-weight:500;text-shadow:0 1px 0 rgba(255,236,190,.45)}
-.tool.gilt:hover,.btn.gilt:hover{filter:brightness(1.08)}
+/* every main button is deep blue with gold writing, like the family buttons on top */
+.tool.gilt,.btn.gilt,label.btn.gilt,a.btn.gilt{background:linear-gradient(#1d2856,#121a3c);border-color:rgba(217,178,95,.8);color:var(--gold-hi);font-weight:500;text-shadow:none}
+.tool.gilt:hover,.btn.gilt:hover,label.btn.gilt:hover,a.btn.gilt:hover{background:linear-gradient(#26346e,#182250);border-color:var(--gold-hi);filter:none}
+.tool.gilt:disabled,.btn.gilt:disabled{opacity:.55}
 #p-title,.xd-head h2,.gate-card h1,dialog h2,.panel h3{font-family:"Cormorant Garamond",var(--serif);font-style:italic;font-weight:600;color:var(--gold-hi);letter-spacing:.01em}
 #p-title{font-size:1.7rem}
 html[lang=ar] #p-title,html[lang=ar] .xd-head h2,html[lang=ar] .gate-card h1,html[lang=ar] dialog h2{font-family:"Amiri",serif;font-style:normal}
@@ -318,3 +320,4 @@ dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px);-webkit-ba
 .tn-row .tn-now{grid-column:1/-1;margin:0;font-size:.9rem;color:var(--muted)}
 .tn-row input{min-width:0;min-height:42px}
 @media (max-width:480px){.tn-row{grid-template-columns:1fr}.tn-row .btn{width:100%}}
+.btn[aria-pressed="true"]{box-shadow:0 0 0 2px var(--gold) inset}

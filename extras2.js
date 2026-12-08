@@ -373,6 +373,20 @@ function slideshow() {
 /* The tree on screen is drawn once, big enough that every name reads clearly, then a camera slides across it from
    left to right (row by row when it is taller than the picture) while the browser records: a short video to share. */
 let vid = null;
+/* the main person's line, oldest first: the father's parents, the mother's parents, the parents, the main person
+   and their husband or wife, their children; each stop is the middle of those people on the poster */
+function lineStops(L0) {
+  const P0 = FT.tree.people, all = Object.keys(P0), on = {}; L0.members.forEach(m => { on[m.id] = m; });
+  const star = all.find(k => P0[k].featured) || FT.tree.rootId; if (!on[star]) return [];
+  const kidsOf = id => ((P0[id] && P0[id].kids) || []).filter(k => P0[k]);
+  const mates = id => { const p = P0[id], out = []; if (!p) return out; [p.partner, p.partner2].forEach(m => { if (m && P0[m] && !out.includes(m)) out.push(m); }); all.forEach(k => { if ((P0[k].partner === id || P0[k].partner2 === id) && !out.includes(k)) out.push(k); }); return out; };
+  const couple = id => id ? [id].concat(mates(id)) : [];
+  const upOf = id => P0[id] && P0[id].up && P0[P0[id].up] ? P0[id].up : all.find(k => kidsOf(k).includes(id));
+  const parent = all.find(k => kidsOf(k).includes(star)), mum = parent ? mates(parent)[0] : null;
+  const groups = [couple(upOf(parent)), couple(upOf(mum)), couple(parent), couple(star), kidsOf(star).concat(mates(star).flatMap(kidsOf)).filter((x, i, a) => a.indexOf(x) === i)];
+  return groups.map(g => g.map(id => on[id]).filter(Boolean)).filter(g => g.length).map(g => ({
+    x: (Math.min(...g.map(m => m.x)) + Math.max(...g.map(m => m.x + m.w))) / 2, y: (Math.min(...g.map(m => m.y)) + Math.max(...g.map(m => m.y + m.h))) / 2 }));
+}
 const VTYPES = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
 const canRecord = () => !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream);
 function treeVideo() {
@@ -383,11 +397,15 @@ function treeVideo() {
     const v = vid;
     if (!canRecord()) { box.append(el('p', { text: P('This browser cannot record video. Try Chrome on a computer, or Safari on an iPhone.', 'هذا المتصفح لا يستطيع تسجيل الفيديو. جرّب كروم على الحاسوب أو سفاري على الآيفون.') })); return; }
     if (v.step === 'choose') {
+      const motion = (k, t1, t2) => { const b = btn(t1 + ' · ' + t2, () => { v.motion = k; X.repaint(); }, (v.motion || 'across') === k ? 'lead' : ''); b.setAttribute('aria-pressed', (v.motion || 'across') === k ? 'true' : 'false'); return b; };
       const shape = (k, t1, t2) => { const b = btn(t1 + ' · ' + t2, () => { v.shape = k; X.repaint(); }, v.shape === k ? 'lead' : ''); b.setAttribute('aria-pressed', v.shape === k ? 'true' : 'false'); return b; };
       box.append(el('p', { text: P('A short video that moves slowly across the tree on screen, close enough to read every name.', 'فيديو قصير يمرّ ببطء على الشجرة المعروضة، قريبًا بما يكفي لقراءة كل اسم.') }),
         el('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' },
           shape('wide', P('Wide', 'عريض'), P('For TV and YouTube', 'للتلفاز ويوتيوب')),
           shape('tall', P('Tall', 'طولي'), P('For phones, Reels and TikTok', 'للهاتف وريلز وتيك توك'))),
+        el('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' },
+          motion('across', P('Across the tree', 'عبر الشجرة'), P('slides from left to right', 'من اليسار إلى اليمين')),
+          motion('down', P('Top to bottom', 'من الأعلى إلى الأسفل'), P('grandparents down to the grandchildren', 'من الأجداد إلى الأحفاد'))),
         el('div', { class: 'row' }, btn(P('Make the video', 'اصنع الفيديو'), () => makeVideo(), 'gilt')),
         el('p', { class: 'muted', text: P('Keep this page open while it records. It takes about as long as the video.', 'أبقِ هذه الصفحة مفتوحة أثناء التسجيل. يستغرق تقريبًا مدة الفيديو نفسها.') }));
       if (v.err) box.append(el('p', { class: 'err', text: v.err }));
@@ -431,21 +449,35 @@ async function makeVideo() {
     const rows = ph <= FH ? [(ph - FH) / 2] : (() => { const n = Math.ceil((ph - FH) / (FH * .8)) + 1, out = []; for (let i = 0; i < n; i++) out.push(Math.round((ph - FH) * i / (n - 1))); return out; })();
     let dist = rows.length > 1 ? ph - FH : 0; dist += mx * rows.length;
     const speed = dist ? Math.min(Math.max(dist / 50, 280), Math.max(dist / 8, 1)) : 1;
-    const segs = []; let cur = { x: cxOf(0), y: rows[0] };
+    /* the camera: a centre point on the big picture and how close it is (1 = the picture at full size) */
+    const segs = []; let cur = { x: cxOf(0) + FW / 2, y: rows[0] + FH / 2, z: 1 };
     const hold = d => segs.push({ d, a: cur, b: cur });
-    const move = to => { const d = Math.hypot(to.x - cur.x, to.y - cur.y); if (d < 1) return; segs.push({ d: Math.max(1.2, d / speed), a: cur, b: to, ease: true }); cur = to; };
-    hold(dist ? 1.6 : 6);
-    rows.forEach((y, r) => { if (r) { move({ x: cur.x, y }); hold(.4); } move({ x: cxOf(r % 2 === 0), y }); if (r < rows.length - 1) hold(.4); });
-    if (dist) hold(1.8);
+    const move = (to, secs) => { const d = Math.hypot(to.x - cur.x, to.y - cur.y); if (d < 1 && Math.abs((to.z || 1) - cur.z) < .01) return; to = Object.assign({ z: 1 }, to); segs.push({ d: secs || Math.max(1.2, d / speed), a: cur, b: to, ease: true }); cur = to; };
+    const stops = v.motion === 'down' ? lineStops(L0) : [];
+    if (stops.length) {
+      /* top to bottom: each generation of the main line in turn, close up, then back out to the whole family */
+      const zAll = Math.min(FW / pw, FH / ph);
+      cur = { x: stops[0].x * k, y: stops[0].y * k, z: 1 }; hold(2);
+      stops.slice(1).forEach(q => { move({ x: q.x * k, y: q.y * k, z: 1 }, 2.2); hold(1.6); });
+      move({ x: pw / 2, y: ph / 2, z: Math.min(1, zAll) }, 3.2); hold(2.6);
+    } else {
+      hold(dist ? 1.6 : 6);
+      rows.forEach((y, r) => { if (r) { move({ x: cur.x, y: y + FH / 2 }); hold(.4); } move({ x: cxOf(r % 2 === 0) + FW / 2, y: y + FH / 2 }); if (r < rows.length - 1) hold(.4); });
+      if (dist) hold(1.8);
+    }
     const total = segs.reduce((t, q) => t + q.d, 0); v.total = total;
     const glide = u => { const r = .14, top = 1 / (1 - r); return u < r ? .5 * top * u * u / r : u < 1 - r ? .5 * top * r + top * (u - r) : 1 - .5 * top * (1 - u) * (1 - u) / r; };
-    const at = t => { let s = 0; for (const q of segs) { if (t <= s + q.d) { const u = q.ease ? glide(Math.min(1, (t - s) / q.d)) : 0; return { x: q.a.x + (q.b.x - q.a.x) * u, y: q.a.y + (q.b.y - q.a.y) * u }; } s += q.d; } return cur; };
+    const at = t => { let s = 0; for (const q of segs) { if (t <= s + q.d) { const u = q.ease ? glide(Math.min(1, (t - s) / q.d)) : 0; return { x: q.a.x + (q.b.x - q.a.x) * u, y: q.a.y + (q.b.y - q.a.y) * u, z: Math.exp(Math.log(q.a.z) + (Math.log(q.b.z) - Math.log(q.a.z)) * u) }; } s += q.d; } return cur; };
     const out = document.createElement('canvas'); out.width = FW; out.height = FH;
     const g = out.getContext('2d'), bg = FT.bgColor || '#050406';
     const frame = p => {
       g.fillStyle = bg; g.fillRect(0, 0, FW, FH);
-      const sx = Math.max(0, p.x), sy = Math.max(0, p.y), sw = Math.min(FW - (sx - p.x), pw - sx), sh = Math.min(FH - (sy - p.y), ph - sy);
-      if (sw > 0 && sh > 0) g.drawImage(poster, sx, sy, sw, sh, sx - p.x, sy - p.y, sw, sh);
+      const z = p.z || 1, vw = FW / z, vh = FH / z;
+      /* the camera never shows past the edge of the tree when it does not have to */
+      const cx = pw > vw ? Math.min(Math.max(p.x, vw / 2), pw - vw / 2) : pw / 2, cy = ph > vh ? Math.min(Math.max(p.y, vh / 2), ph - vh / 2) : ph / 2;
+      const x0 = cx - vw / 2, y0 = cy - vh / 2;
+      const sx = Math.max(0, x0), sy = Math.max(0, y0), sw = Math.min(x0 + vw, pw) - sx, sh = Math.min(y0 + vh, ph) - sy;
+      if (sw > 0 && sh > 0) g.drawImage(poster, sx, sy, sw, sh, (sx - x0) * z, (sy - y0) * z, sw * z, sh * z);
     };
     frame(at(0));
     const mime = VTYPES.find(t => MediaRecorder.isTypeSupported(t)) || '';
