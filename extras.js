@@ -488,6 +488,7 @@ function menu() {
   const row = (id, text, fn, n) => { const b = el('button', { class: 'rowb', id, type: 'button', onclick: fn }, el('span', { class: 'main', text })); if (n) b.append(el('span', { class: 'badge', text: String(n) })); box.append(b); };
   const inn = FT.isIn(), s = pending().length;
   if (s) row('x-sug', P('Suggested changes', 'تعديلات مقترحة'), openSuggestions, s);
+  if (!String(FT.treeId).startsWith('*pair:')) row('x-layout', FT.layoutPick === 'gen' ? P('Show as one wide tree', 'اعرضها كشجرة واحدة عريضة') : P('Show by generation', 'اعرضها حسب الأجيال'), () => { FT.setLayoutPick(FT.layoutPick === 'gen' ? 'tree' : 'gen'); menu(); });
   if (FT.isAdmin()) row('x-unc', P('Who has not joined yet', 'مَن لم ينضمّ بعد'), openUnclaimed, unclaimed().length);
   if (inn) row('x-news', P('Family news', 'أخبار العائلة'), openNews, unread());
   if (inn) row('x-rec', P('Family recipes', 'أطباق العائلة'), openRecipes);

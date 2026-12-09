@@ -1143,7 +1143,122 @@ function centerOnStar(q) {
 /* children always stand side by side in one row (Mohammed preferred that to the compact columns, which
    layoutOne(skip, true) can still draw) */
 function snug(skip) { return layoutOne(skip); }
-function layout() {
+function layout() { const o = layoutTree(); return genMode() ? byGenerations(o) : o; }
+/* the tree can stand as one wide tree, or generation by generation: one band per generation, oldest at the top,
+   a long generation wrapping onto more lines, so the whole family takes the shape of a pyramid */
+let layoutPick = (() => { try { return localStorage.getItem('ft-layout') || 'gen'; } catch (e) { return 'gen'; } })();
+function genMode() { return layoutPick === 'gen' && !isPairId(treeId); }
+function setLayoutPick(v) { layoutPick = v === 'tree' ? 'tree' : 'gen'; try { localStorage.setItem('ft-layout', layoutPick); } catch (e) {} zoomMode = 'fit'; render(); }
+function byGenerations(o) {
+  if (!o || !o.members || o.members.length < 3) return o;
+  const P = tree.people, at = {}; o.members.forEach(m => { at[m.id] = m; });
+  const ids = o.members.map(m => m.id), has = id => !!(id && at[id]);
+  const mateOf = id => { const p = P[id]; if (!p) return []; const r = [p.partner, p.partner2].filter(has); ids.forEach(k => { if ((P[k].partner === id || P[k].partner2 === id) && !r.includes(k)) r.push(k); }); return r; };
+  /* who are whose children: their own list, and the brothers and sisters standing under a couple above them */
+  const kidsOf = {}, addKid = (h, k) => { if (!has(h) || !has(k) || h === k) return; (kidsOf[h] = kidsOf[h] || []); if (!kidsOf[h].includes(k)) kidsOf[h].push(k); };
+  ids.forEach(id => { (P[id].kids || []).forEach(k => addKid(id, k)); if (has(P[id].up)) { addKid(P[id].up, id); (P[id].sibs || []).forEach(sb => addKid(P[id].up, sb)); } });
+  (tree.sections || []).forEach(q => { if (has(q.root) && has(q.anchor)) addKid(q.root, q.anchor); });
+  const parentOfK = {}; Object.keys(kidsOf).forEach(h => kidsOf[h].forEach(k => { if (!parentOfK[k]) parentOfK[k] = h; }));
+  /* generations, counted from anyone, then made to start at 0 */
+  const adj = {}, link2 = (a, b, d) => { (adj[a] = adj[a] || []).push([b, d]); (adj[b] = adj[b] || []).push([a, -d]); };
+  ids.forEach(id => { mateOf(id).forEach(m => link2(id, m, 0)); (P[id].sibs || []).filter(has).forEach(sb => link2(id, sb, 0)); });
+  Object.keys(kidsOf).forEach(h => kidsOf[h].forEach(k => link2(h, k, 1)));
+  const gen = {};
+  ids.forEach(start => { if (gen[start] != null) return; gen[start] = 0; const q = [start]; while (q.length) { const a = q.shift(); (adj[a] || []).forEach(([b, d]) => { if (gen[b] == null) { gen[b] = gen[a] + d; q.push(b); } }); } });
+  const g0 = Math.min(...ids.map(id => gen[id])); ids.forEach(id => { gen[id] -= g0; });
+  const G = Math.max(...ids.map(id => gen[id])) + 1;
+  /* units: a person with their husband or wife (and second one), kept together in the order they stood */
+  const unitOf = {}, units = [];
+  o.members.slice().sort((a, b) => a.cx - b.cx).forEach(m => {
+    if (unitOf[m.id]) return;
+    const ms = [m.id].concat(mateOf(m.id).filter(k => !unitOf[k] && gen[k] === gen[m.id]));
+    ms.slice(1).forEach(k => mateOf(k).forEach(j => { if (!ms.includes(j) && !unitOf[j] && gen[j] === gen[m.id]) ms.push(j); }));
+    const u = { ms: ms.map(k => at[k]).sort((a, b) => a.cx - b.cx), g: gen[m.id] }; ms.forEach(k => { unitOf[k] = u; }); units.push(u);
+  });
+  units.forEach(u => { u.w = u.ms.reduce((s, m, i) => s + m.w + (i ? CG : 0), 0); u.h = Math.max(...u.ms.map(m => m.h)); u.ph = Math.max(...u.ms.map(m => m.ph)); u.o = Math.min(...u.ms.map(m => m.cx)); });
+  const GG = 96, LG = 92, BG = 300, maxW = Math.max(3600, Math.min(5600, Math.sqrt(units.reduce((s, u) => s + u.w * (u.h + 140), 0)) * 1.05));
+  const rank = {}, ord = window.FTX && window.FTX.showOrder ? window.FTX.showOrder(tree, o) : null, rank0 = !!ord;
+  if (ord) ord.forEach((id, i) => { rank[id] = i; });
+  const labelled = new Set((tree.sections || []).map(q => q.root).concat((tree.sides || []).map(sd => P[sd.anchor] && P[sd.anchor].up)).filter(Boolean));
+  const lines = [], bands = []; let y = (o.title ? o.title.y + o.title.h : PADT + TITLE_H) + 190;
+  for (let g = 0; g < G; g++) {
+    /* each family under its parents, in the order the parents stand; a couple between two families in the middle */
+    const key = u => { const ps = u.ms.map(m => parentOfK[m.id]).filter(Boolean).map(h => unitOf[h] && unitOf[h].nx); const ok = ps.filter(v => v != null); return ok.length ? ok.reduce((s, v) => s + v, 0) / ok.length : null; };
+    const row = units.filter(u => u.g === g); if (!row.length) continue;
+    row.forEach(u => { u.k = key(u); u.fam = u.ms.map(m => parentOfK[m.id]).find(Boolean) || null; });
+    /* the family's own order (the main person's household first, then the rest of the family, the mother's side,
+       the father's side, the families that married in), as in the slideshow; under the parents otherwise */
+    const big = 1e9, rk = u => Math.min(...u.ms.map(m => rank[m.id] == null ? big : rank[m.id]));
+    row.sort((a, b) => rank0 ? (rk(a) - rk(b)) || (a.o - b.o) : ((a.k == null ? big + a.o : a.k) - (b.k == null ? big + b.o : b.k)) || (a.o - b.o));
+    /* wrap into lines, keeping each family of brothers and sisters together when it fits */
+    const fams = []; row.forEach(u => { const f = fams[fams.length - 1]; if (f && f.fam === u.fam && u.fam) f.us.push(u); else fams.push({ fam: u.fam, us: [u] }); });
+    fams.forEach(f => { f.w = f.us.reduce((s, u, i) => s + u.w + (i ? SG : 0), 0); });
+    const ls = []; let cur = null;
+    const put = (u, gap) => { if (!cur || (cur.w + gap + u.w > maxW && cur.us.length)) { cur = { us: [], w: 0, gaps: [] }; ls.push(cur); gap = 0; } cur.w += (cur.us.length ? gap : 0) + u.w; cur.gaps.push(cur.us.length ? gap : 0); cur.us.push(u); };
+    fams.forEach(f => {
+      if (cur && cur.us.length && cur.w + GG + f.w > maxW && f.w <= maxW) cur = null;
+      f.us.forEach((u, i) => put(u, i ? SG : GG));
+    });
+    const band = { g, lines: [], top: y };
+    ls.forEach((ln, li) => {
+      /* room for a family's name over its couple */
+      if ((g || li) && ln.us.some(u => u.ms.some(m => labelled.has(m.id)))) y += 150;
+      const h = Math.max(...ln.us.map(u => u.h)); let x = -ln.w / 2;
+      ln.us.forEach((u, i) => { x += ln.gaps[i]; let mx = x; u.ms.forEach((m, j) => { m.x = mx; m.y = y + (u.ph - m.ph) / 2; mx += m.w + CG; }); u.x0 = x; u.x1 = x + u.w; u.nx = x + u.w / 2; x += u.w; });
+      ln.top = y; ln.bottom = y + h; ln.g = g; ln.i = li; band.lines.push(ln); lines.push(ln);
+      y += h + (li < ls.length - 1 ? LG : 0);
+    });
+    band.bottom = y; bands[g] = band; y += BG;
+  }
+  const allX = units.map(u => u.x0).concat(units.map(u => u.x1)), minX = Math.min(...allX), maxX = Math.max(...allX);
+  const W = Math.round(Math.max(maxX - minX, 600) + 2 * PADX), dx = W / 2, H = Math.round(y - BG + PADB + 40);
+  o.members.forEach(m => { m.x += dx; m.cx = m.x + m.w / 2; m.px = m.cx - m.pw / 2; m.py = m.y; });
+  units.forEach(u => { u.x0 += dx; u.x1 += dx; u.nx += dx; });
+  /* the lines: husband and wife side by side, and each couple down to their children through the gaps */
+  const wire = new Path2D(), notes = [], R = 14;
+  const gapsOf = ln => { const xs = []; ln.us.forEach((u, i) => { if (i) xs.push((ln.us[i - 1].x1 + u.x0) / 2); }); xs.push(ln.us[0].x0 - 40, ln.us[ln.us.length - 1].x1 + 40); return xs; };
+  const near = (xs, x) => xs.reduce((b, v) => Math.abs(v - x) < Math.abs(b - x) ? v : b, xs[0]);
+  units.forEach(u => {
+    for (let i = 1; i < u.ms.length; i++) { const a = u.ms[i - 1], b = u.ms[i], hy = (a.py + a.ph / 2 + b.py + b.ph / 2) / 2; wire.moveTo(a.px + a.pw, hy); wire.lineTo(b.px, hy); }
+    for (let i = 0; i < u.ms.length; i++) for (let j = i + 1; j < u.ms.length; j++) {
+      const a = u.ms[i], b = u.ms[j]; if (!(P[a.id].partner === b.id || P[b.id].partner === a.id)) continue;
+      const w = P[b.id].wed || P[a.id].wed, q = dp(w); if (!w) continue;
+      notes.push({ x: (a.cx + b.cx) / 2, y: Math.max(a.y + a.h, b.y + b.h) + 8, max: Math.abs(b.cx - a.cx) - 30, text: LNG.t('Married') + ' ' + showDate(w), short: q.y ? LNG.t('Married') + ' ' + LNG.num(q.y) : '' });
+    }
+  });
+  const lineOf = m => lines.find(ln => ln.us.includes(unitOf[m.id]));
+  let fi = 0;
+  Object.keys(kidsOf).forEach(h => {
+    const hu = unitOf[h], hm = at[h]; if (!hu) return;
+    const mate = hu.ms.find(m => m.id !== h && (P[h].partner === m.id || P[m.id].partner === h)), ox = mate ? (hm.cx + mate.cx) / 2 : hm.cx;
+    const hl = lineOf(hm), byLine = new Map();
+    kidsOf[h].forEach(k => { const km = at[k]; if (!km || gen[k] !== gen[h] + 1) return; const kl = lineOf(km); if (!byLine.has(kl)) byLine.set(kl, []); byLine.get(kl).push(km); });
+    byLine.forEach((ks, kl) => {
+      const st = (fi++ % 4) * 9, band = bands[hl.g], kb = bands[kl.g];
+      const xs = ks.map(m => m.cx), x0 = Math.min(...xs), x1 = Math.max(...xs), tx = (x0 + x1) / 2;
+      let cx = ox, cy = Math.max(hm.y + hm.h, mate ? mate.y + mate.h : 0) + 6;
+      const pts = [[cx, cy]], go = (nx, ny) => { if (nx !== cx) { pts.push([nx, cy]); cx = nx; } if (ny !== cy) { pts.push([cx, ny]); cy = ny; } };
+      go(cx, hl.bottom + 46 + st);
+      band.lines.slice(hl.i + 1).forEach(ln => { go(near(gapsOf(ln), cx), cy); go(cx, ln.bottom + 46 + st); });
+      go(cx, band.bottom + 70 + st);
+      kb.lines.slice(0, kl.i).forEach(ln => { go(near(gapsOf(ln), tx), cy); go(cx, ln.bottom + 46 + st); });
+      const barY = kl.top - 28; go(tx, cy); go(tx, barY);
+      pts.forEach((p, i) => i ? wire.lineTo(p[0], p[1]) : wire.moveTo(p[0], p[1]));
+      if (ks.length > 1) { wire.moveTo(x0, barY); wire.lineTo(x1, barY); }
+      ks.forEach(m => { wire.moveTo(m.cx, barY); wire.lineTo(m.cx, m.y - 4); });
+    });
+  });
+  /* brothers and sisters with no parents on the tree: a short line over them */
+  ids.forEach(id => (P[id].sibs || []).filter(has).forEach(sb => { if (parentOfK[id] && parentOfK[sb]) return; const a = at[id], b = at[sb]; if (gen[id] !== gen[sb]) return; const yb = Math.min(a.y, b.y) - 16; wire.moveTo(a.cx, a.y - 4); wire.lineTo(a.cx, yb); wire.lineTo(b.cx, yb); wire.lineTo(b.cx, b.y - 4); }));
+  /* the family names over the couples they belong to */
+  const subs = [];
+  const nameOver = (h, text, sub) => { const m = at[h]; if (!m || !text) return; const u = unitOf[h], w = Math.max(smallTitleW(text, 32) + 190, 470); subs.push({ text, size: 32, x: (u.x0 + u.x1) / 2 - w / 2, y: u.ms[0].y - 128, w, h: 72, sub }); };
+  (tree.sections || []).forEach(q => nameOver(q.root, ((LNG.ar && q.titleAr) || q.title || '').toUpperCase(), whoseFamily(q.anchor)));
+  (tree.sides || []).forEach(sd => { const a = P[sd.anchor]; if (a && a.up) nameOver(a.up, ((LNG.ar && sd.titleAr) || sd.title || '').toUpperCase(), whoseFamily(sd.anchor)); });
+  const title = o.title ? Object.assign({}, o.title, { x: W / 2 - o.title.w / 2 }) : o.title;
+  return otherLinks(Object.assign({}, o, { W, H, wire, notes, leaves: [], joints: [], segs: [], bars: [], posts: [], links: [], marks: [], subtitles: subs, title, others: [], focus: { x: W / 2, y: H * .4 } }));
+}
+function layoutTree() {
   const secs = tree.sections || [];
   if (!secs.length) return otherLinks(sideTitles(centerOnStar(snug())));
   const saved = tree, main = snug();
@@ -2735,6 +2850,7 @@ window.FT = {
   get selected() { return selected; }, get secret() { return secret; }, get site() { return site; }, get layout() { return L; }, get geo() { return geo; },
   get rawPeople() { return rPeople || {}; }, get theme() { return T; }, get canvas() { return cv; }, get be() { return be; },
   drawPoster, get bgColor() { return (THEMES[tree && tree.theme] || THEMES.onyx).bg; },
+  get layoutPick() { return layoutPick; }, setLayoutPick,
   isAdmin, isIn, canRead, canEdit, canShape, perm, needApproval, myProfile, myName, nameOf, label, isPerson, kindOf, parentOf, primaryOf, coupleKey: id => coupleKey(id),
   get editing() { return editing; }, get metas() { return rMetas || {}; }, photoOk, setMain, canFamily, treeOfAnchor,
   /* someone whose own family tree makes sense: married in, not shown here only as part of another tree's household, and not the main tree's own family */
