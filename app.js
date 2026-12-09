@@ -36,7 +36,7 @@ let lastBox = '', album = { id: null, items: [], loading: false }, viewing = -1,
 let be = null, me = null, site, myMember, members = {}, secret = null, role = 'loading', wantGate = false, newAccount = false;
 let rMeta, rPeople, base = null, shotUrl = '', nameTimer = 0, waitTimer = 0, waited = false, settingUp = false;
 const subs = {}, fetching = {};
-const PROFILE = ['name', 'ar', 'nick', 'role', 'born', 'place', 'city', 'note', 'wed', 'pet', 'fx', 'fy', 'z', 'photoAt', 'owner', 'selfLock', 'adminLock', 'g', 'stops', 'friend', 'dead', 'died', 'by', 'other'];
+const PROFILE = ['name', 'ar', 'nick', 'role', 'born', 'place', 'city', 'note', 'wed', 'pet', 'fx', 'fy', 'z', 'photoAt', 'owner', 'selfLock', 'adminLock', 'g', 'stops', 'friend', 'dead', 'died', 'by', 'other', 'twin'];
 
 /* ---------- where the data lives ----------
    Both backends speak the same small language: watch a document or a collection, commit a batch of writes,
@@ -949,7 +949,7 @@ function memorial(p) {
 const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s !== '0000-00-00' ? s : '';
 const dp = s => okDate(s) ? { y: +s.slice(0, 4), m: clamp(+s.slice(5, 7), 0, 12), d: clamp(+s.slice(8, 10), 0, 31) } : { y: 0, m: 0, d: 0 };
 const showDate = s => { const q = dp(s); if (LNG.ar) return LNG.date(q); const md = q.m ? MON[q.m - 1] + (q.d ? ' ' + q.d : '') : ''; return md + (q.y ? (md ? (q.d ? ', ' : ' ') : '') + q.y : ''); };
-const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, partner2: null, half: false, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [], friend: false, dead: false, died: '', by: null, other: null }, extra);
+const blank = (role, extra) => Object.assign({ name: '', ar: '', nick: '', role, born: '', place: '', city: '', note: '', wed: '', featured: false, pet: false, isPartner: false, partner: null, partner2: null, half: false, up: null, kids: [], sibs: [], fx: .5, fy: .3, z: 1, photoAt: 0, owner: null, selfLock: false, adminLock: false, g: '', stops: [], friend: false, dead: false, died: '', by: null, other: null, twin: null }, extra);
 const newId = () => 'p' + Math.random().toString(36).slice(2, 10);
 const label = p => (LNG.ar && p.ar.trim()) || p.name.trim() || p.role.trim() || 'this person';
 const findKey = fn => Object.keys(tree.people).find(k => fn(tree.people[k])) || null;
@@ -991,6 +991,7 @@ function sanitize(d) {
       kids: ids(p.kids), sibs: ids(p.sibs), fx: num(p.fx, .5, 0, 1), fy: num(p.fy, .3, 0, 1), z: num(p.z, 1, 1, 3),
       photoAt: num(p.photoAt, 0, 0, 9e15), owner: typeof p.owner === 'string' && p.owner ? p.owner.slice(0, 128) : null, selfLock: !!p.selfLock, adminLock: !!p.adminLock,
       g: p.g === 'm' || p.g === 'f' ? p.g : '', friend: !!p.friend, died: okDate(p.died), dead: !!p.dead || !!okDate(p.died), by: typeof p.by === 'string' && p.by ? p.by.slice(0, 128) : null,
+      twin: typeof p.twin === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(p.twin) && p.twin !== id ? p.twin : null,
       other: typeof p.other === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(p.other) && p.other !== id ? p.other : null,
       stops: (Array.isArray(p.stops) ? p.stops : []).map(x => x && typeof x === 'object' ? { p: str(x.p, 50), y: num(x.y, 0, 0, 2200) } : null).filter(x => x && x.p.trim()).slice(0, 10)
     };
@@ -1245,7 +1246,14 @@ function byGenerations(o) {
       const barY = kl.top - 28; go(tx, cy); go(tx, barY);
       pts.forEach((p, i) => i ? wire.lineTo(p[0], p[1]) : wire.moveTo(p[0], p[1]));
       if (ks.length > 1) { wire.moveTo(x0, barY); wire.lineTo(x1, barY); }
-      ks.forEach(m => { wire.moveTo(m.cx, barY); wire.lineTo(m.cx, m.y - 4); });
+      const done = new Set();
+      ks.forEach(m => {
+        if (done.has(m.id)) return;
+        const t = P[m.id].twin && ks.find(k => k.id === P[m.id].twin);
+        if (t) { /* twins: both lines start from one point, like a V */ const vx = (m.cx + t.cx) / 2; wire.moveTo(vx, barY); wire.lineTo(m.cx, m.y - 4); wire.moveTo(vx, barY); wire.lineTo(t.cx, t.y - 4); done.add(t.id); }
+        else { wire.moveTo(m.cx, barY); wire.lineTo(m.cx, m.y - 4); }
+        done.add(m.id);
+      });
     });
   });
   /* brothers and sisters with no parents on the tree: a short line over them */
@@ -1351,6 +1359,10 @@ const whoseFamily = id => { const who = tree.people[id], first = who ? ((LNG.ar 
 /* a child of an earlier marriage is joined by a dashed gold line to the other parent, wherever that parent stands */
 function otherLinks(o) {
   if (!o || !o.members || !tree) return o;
+  /* twins get a small note under the two of them */
+  const tw = {}; o.members.forEach(m => { tw[m.id] = m; });
+  o.notes = (o.notes || []).slice();
+  o.members.forEach(m => { const q = tree.people[m.id], t = q && q.twin && tw[q.twin]; if (!t || m.id > t.id) return; o.notes.push({ x: (m.cx + t.cx) / 2, y: Math.max(m.y + m.h, t.y + t.h) + 8, max: Math.abs(t.cx - m.cx) + m.w, text: LNG.ar ? 'توأم' : 'Twins', short: LNG.ar ? 'توأم' : 'Twins' }); });
   const at = {}; o.members.forEach(m => { at[m.id] = m; });
   o.others = [];
   o.members.forEach(m => {
@@ -2215,6 +2227,14 @@ function fillPerson() {
   const ch = parentsChoice(id); $('of-row').hidden = !ch;
   /* a child from an earlier marriage to someone who is already in the tree elsewhere: pick that other parent */
   const isKid = !!parentOf(id) && !p.isPartner && !p.pet; $('other-row').hidden = !isKid;
+  /* twins: pick the brother or sister born together with this child */
+  const sibsHere = isKid ? (tree.people[parentOf(id)].kids || []).filter(k => k !== id && tree.people[k] && !tree.people[k].pet) : [];
+  $('twin-row').hidden = !sibsHere.length;
+  if (sibsHere.length) {
+    const sel = $('f-twin'); sel.textContent = ''; const none = document.createElement('option'); none.value = ''; none.textContent = LNG.ar ? 'ليس توأمًا' : 'Not a twin'; sel.appendChild(none);
+    sibsHere.forEach(k => { const e = document.createElement('option'); e.value = k; e.textContent = label(tree.people[k]); sel.appendChild(e); });
+    sel.value = p.twin && sibsHere.includes(p.twin) ? p.twin : ''; sel.disabled = !canEdit(id);
+  }
   if (isKid) {
     const sel = $('f-other'), all = rPeople || tree.people, mine = [parentOf(id), tree.people[parentOf(id)] && tree.people[parentOf(id)].partner, tree.people[parentOf(id)] && tree.people[parentOf(id)].partner2];
     sel.textContent = ''; const none = document.createElement('option'); none.value = ''; none.textContent = LNG.ar ? 'لا أحد' : 'None'; sel.appendChild(none);
@@ -2648,6 +2668,21 @@ $('add-friend').onclick = () => addPerson('friend');
 $('add-spouse2').onclick = () => addPerson('spouse2');
 $('add-halfsib').onclick = () => addPerson('halfsib');
 $('add-child2').onclick = () => addPerson('child2');
+$('f-twin').addEventListener('change', () => {
+  const id = selected; if (!isPerson(id) || !canEdit(id)) { deny(); return; }
+  const v = $('f-twin').value || null;
+  change(() => {
+    const P = tree.people, me = P[id], old = me.twin;
+    if (old && P[old] && P[old].twin === id) P[old].twin = null;
+    me.twin = v;
+    if (v && P[v]) {
+      if (P[v].twin && P[v].twin !== id && P[P[v].twin]) P[P[v].twin].twin = null;
+      P[v].twin = id;
+      /* twins stand side by side */
+      const par = P[parentOf(id)], ks = par && par.kids; if (ks) { const i = ks.indexOf(v); ks.splice(i, 1); ks.splice(ks.indexOf(id) + 1, 0, v); }
+    }
+  });
+});
 $('f-other').addEventListener('change', () => { const id = selected; if (!isPerson(id) || !canEdit(id)) { deny(); return; } const v = $('f-other').value || null; change(() => { tree.people[id].other = v; }); });
 $('f-of').addEventListener('change', () => { const id = selected; if (!isPerson(id) || !canShape()) { deny(); return; } const v = $('f-of').value === '2'; change(() => { tree.people[id].half = v; }); });
 $('add-pet').onclick = () => addPerson('pet');
