@@ -1147,9 +1147,9 @@ function snug(skip) { return layoutOne(skip); }
 function layout() { const o = layoutTree(); return genMode() ? byGenerations(o) : o; }
 /* the tree can stand as one wide tree, or generation by generation: one band per generation, oldest at the top,
    a long generation wrapping onto more lines, so the whole family takes the shape of a pyramid */
-let layoutPick = (() => { try { return localStorage.getItem('ft-layout') || 'gen'; } catch (e) { return 'gen'; } })();
+let layoutPick = (() => { try { return localStorage.getItem('ft-layout2') || 'tree'; } catch (e) { return 'tree'; } })();
 function genMode() { return layoutPick === 'gen' && !isPairId(treeId); }
-function setLayoutPick(v) { layoutPick = v === 'tree' ? 'tree' : 'gen'; try { localStorage.setItem('ft-layout', layoutPick); } catch (e) {} zoomMode = 'fit'; render(); }
+function setLayoutPick(v) { layoutPick = v === 'tree' ? 'tree' : 'gen'; try { localStorage.setItem('ft-layout2', layoutPick); } catch (e) {} zoomMode = 'fit'; render(); }
 function byGenerations(o) {
   if (!o || !o.members || o.members.length < 3) return o;
   const P = tree.people, at = {}; o.members.forEach(m => { at[m.id] = m; });
