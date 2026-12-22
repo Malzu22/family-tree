@@ -20,7 +20,7 @@ let memo = { key: '', out: [] };
 /* ring: the gold ring picture, stretched over the whole tree as the background draws it */
 function place(L, cardH, ring) {
   if (!L || !L.members || !L.members.length) return [];
-  const key = [L.W, L.H, ring ? 1 : 0, L.title && [L.title.x, L.title.y, L.title.w, L.title.h].map(Math.round).join(',')]
+  const key = [L.W, L.H, ring ? ring.stamp || 1 : 0, L.title && [L.title.x, L.title.y, L.title.w, L.title.h].map(Math.round).join(',')]
     .concat(L.members.map(m => [m.x, m.y, m.w, m.h].map(Math.round).join(','))).concat((L.subtitles || []).map(t => Math.round(t.x) + ',' + Math.round(t.y))).join('|');
   if (memo.key === key) return memo.out;
   const S = 8, gw = Math.ceil(L.W / S), gh = Math.ceil(L.H / S), cv = document.createElement('canvas');
@@ -40,7 +40,7 @@ function place(L, cardH, ring) {
   const cs = Math.min(L.W, L.H) * .15;
   [[0, 0], [L.W - cs, 0], [0, L.H - cs], [L.W - cs, L.H - cs]].forEach(q => x.fillRect(q[0], q[1], cs, cs));
   const px = x.getImageData(0, 0, gw, gh).data, sat = new Int32Array((gw + 1) * (gh + 1));
-  for (let j = 0; j < gh; j++) { let row = 0; for (let i = 0; i < gw; i++) { row += px[(j * gw + i) * 4 + 3] > 70 ? 1 : 0; sat[(j + 1) * (gw + 1) + i + 1] = sat[j * (gw + 1) + i + 1] + row; } }
+  for (let j = 0; j < gh; j++) { let row = 0; for (let i = 0; i < gw; i++) { row += px[(j * gw + i) * 4 + 3] > 104 ? 1 : 0; sat[(j + 1) * (gw + 1) + i + 1] = sat[j * (gw + 1) + i + 1] + row; } }
   const busy = (a, b, w, h) => {
     if (a < 0 || b < 0 || a + w > L.W || b + h > L.H) return true;
     const i0 = Math.max(0, Math.floor(a / S)), j0 = Math.max(0, Math.floor(b / S)), i1 = Math.min(gw, Math.ceil((a + w) / S)), j1 = Math.min(gh, Math.ceil((b + h) / S));

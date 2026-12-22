@@ -17,7 +17,7 @@ function film(asked) {
   root.classList.remove('film-wait');
   const box = document.createElement('div'), v = document.createElement('video'), skip = document.createElement('button');
   box.id = 'film'; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.disablePictureInPicture = true;
-  v.src = 'art/film-' + (innerWidth > innerHeight * .95 ? 'wide' : 'tall') + '.mp4?v=60';
+  v.src = 'art/film-' + (innerWidth > innerHeight * .95 ? 'wide' : 'tall') + '.mp4?v=62';
   skip.type = 'button'; skip.textContent = ar() ? 'تخطي' : 'Skip'; box.append(v, skip); document.body.append(box);
   filming = new Promise(done => {
     let over = false; const end = () => {

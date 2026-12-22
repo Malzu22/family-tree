@@ -1,0 +1,125 @@
+/* Phones: the picture gets the screen, the buttons sit under the thumb. .ph is set by phone.js on a phone, upright or on its side. */
+.dock,.ph-head,.ph-undo,.grab{display:none}
+.ph{--dock:calc(64px + env(safe-area-inset-bottom,0px))}
+.ph body{height:100dvh;padding-bottom:0;overscroll-behavior:none}
+.ph body,.ph .viewport{-webkit-tap-highlight-color:transparent}
+
+/* ---------- the top line ---------- */
+.ph .bar{display:flex;flex-flow:row nowrap;align-items:center;gap:8px;min-height:56px;padding-block:5px;padding-inline:max(10px,env(safe-area-inset-left,0px)) max(10px,env(safe-area-inset-right,0px));box-sizing:border-box}
+.ph .bar .tools{display:none}
+.ph .ph-head{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:46px;padding:0 4px;border:0;background:none;text-align:start;cursor:pointer;color:inherit}
+.ph-head img{flex:none;width:38px;height:38px;filter:drop-shadow(0 2px 5px rgba(0,0,0,.8))}
+.ph-lines{display:flex;flex-direction:column;min-width:0;gap:1px}
+.ph-name{font:700 1.06rem/1.2 "Cinzel","Amiri",serif;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:linear-gradient(180deg,#fff0c4,#e0b35a 60%,#b27a28);-webkit-background-clip:text;background-clip:text;color:transparent}
+html[lang=ar] .ph-name{font-family:"Amiri",serif;font-size:1.25rem;line-height:1.35}
+.ph .ph-lines .status{flex:none;margin:0;font:400 .82rem/1.25 var(--ui);color:var(--muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.ph .ph-lines .status.err{color:var(--danger);white-space:normal}
+.ph-chev{flex:none;margin-inline-start:auto}
+.ph .ph-undo:not([hidden]){display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:50%;border:1px solid #6b4c1f;background:linear-gradient(180deg,#2a2114,#0f0b07);cursor:pointer}
+
+/* ---------- the bar at the bottom: dark stone with a gold edge ---------- */
+.ph .dock{display:grid;grid-template-columns:repeat(var(--n,5),minmax(0,1fr));flex:none;position:relative;z-index:7;height:var(--dock);padding:0 max(6px,env(safe-area-inset-left,0px)) env(safe-area-inset-bottom,0px) max(6px,env(safe-area-inset-right,0px));box-sizing:border-box;
+  background:linear-gradient(180deg,rgba(30,23,13,.9),rgba(9,7,5,.97)),url(art/stone.webp?v=62) center/900px;box-shadow:0 -1px 0 #6d4a1a,0 -2px 0 #1b1005,0 -3px 0 #d9b25f80,0 -14px 34px rgba(0,0,0,.65)}
+.dk{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;height:64px;padding:0;border:0;background:none;color:#e9d7a6;cursor:pointer;touch-action:manipulation;transition:transform .12s}
+.dk[hidden]{display:none}
+.dk:active{transform:scale(.93)}
+.dk:disabled{opacity:.4}
+.dk-i{display:grid;place-items:center;height:30px}
+.dk-i svg{display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.9))}
+.dk-t{font:500 .78rem/1 var(--ui);letter-spacing:.01em;white-space:nowrap}
+html[lang=ar] .dk-t{font-family:"Tajawal",var(--ui);font-size:.86rem}
+.dk.on::before{content:"";position:absolute;inset:6px 7px;z-index:-1;border-radius:14px;border:1px solid #e2bd6b;background:radial-gradient(120% 90% at 30% 0,rgba(140,180,255,.42),transparent 55%),linear-gradient(180deg,#1c489f,#0d2a70 58%,#081a4a)}
+.dk.on{z-index:0;color:#ffedbd}
+.dk-face{width:30px;height:30px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1.500px #0b0805,0 0 0 3px #e2bd6b,0 0 0 4px #5d3c10}
+.dk .badge{position:absolute;top:7px;left:calc(50% + 6px);min-width:18px;height:18px;font-size:.72rem;padding:0 5px}
+.ph.has-panel .dock{display:none}
+
+/* ---------- the tree: edge to edge, moving with one finger, growing with two ---------- */
+.ph .viewport{padding:0;touch-action:pan-x pan-y;scrollbar-width:none;overscroll-behavior:none}
+.ph .viewport::-webkit-scrollbar{display:none}
+.ph .stage{box-shadow:0 0 0 1px #3a2a12,0 24px 90px #000}
+.ph .hit:hover:not(.on){box-shadow:none}
+.ph .zoom{position:absolute;z-index:5;right:max(10px,env(safe-area-inset-right,0px));bottom:14px;display:flex;flex-direction:column-reverse;gap:8px}
+.ph[dir=rtl] .zoom,[dir=rtl].ph .zoom{right:auto;left:max(10px,env(safe-area-inset-left,0px))}
+.ph .zoom button,.ph[dir=rtl] .zoom button{width:46px;height:46px;min-width:0;min-height:0;margin:0;padding:0;border-radius:50%;font-size:1.35rem;line-height:1;color:#ffeec2;border:1px solid #b98a35;background:radial-gradient(circle at 34% 22%,#3a2d18,#17110a 62%,#0c0906);box-shadow:inset 0 0 0 2px #0c0906,inset 0 0 0 3px rgba(217,178,95,.35),0 6px 16px rgba(0,0,0,.7);touch-action:manipulation}
+.ph .zoom button:active{filter:brightness(1.35)}
+.ph .zoom #zfit{font-size:0}
+.ph .zoom #zfit::before{content:"";display:block;width:22px;height:22px;margin:auto;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22' fill='none' stroke='%23ffeec2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8V3h5M14 3h5v5M19 14v5h-5M8 19H3v-5'/%3E%3C/svg%3E") center/contain no-repeat}
+.ph .work{overflow:hidden}
+.ph.has-gate .work{margin:0!important}
+.ph.has-gate .dock,.ph.has-gate .bar,.has-gate .mini,.ph.has-gate .zoom{display:none}
+.ph.has-panel .zoom{display:none}
+
+/* ---------- the small map ---------- */
+.mini{position:absolute;z-index:5;left:max(12px,env(safe-area-inset-left,0px));bottom:16px;border-radius:7px;cursor:pointer;touch-action:none;opacity:.62;transition:opacity .4s;background:#0b0906;
+  box-shadow:0 0 0 1px #0b0906,0 0 0 2px #d9b25f,0 0 0 3px #5d3c10,0 10px 26px rgba(0,0,0,.8)}
+[dir=rtl] .mini{left:auto;right:max(12px,env(safe-area-inset-right,0px))}
+.mini.live,.mini:hover,.mini.held{opacity:1}
+.mini::before{content:"";position:absolute;inset:-12px}
+.mini canvas{display:block;width:100%;height:100%;border-radius:7px}
+.mini-f{position:absolute;box-sizing:border-box;min-width:10px;min-height:10px;border-radius:4px;border:2px solid #fff0c4;background:rgba(80,130,255,.2);box-shadow:0 0 0 1px rgba(0,0,0,.8),0 0 12px rgba(255,200,100,.5);pointer-events:none}
+.has-panel .mini{display:none}
+
+/* ---------- the sheet ---------- */
+.ph .panel{width:auto;max-height:62%;border:0;border-radius:20px 20px 0 0;margin-top:-18px;position:relative;z-index:8;padding:0 max(16px,env(safe-area-inset-left,0px)) calc(24px + env(safe-area-inset-bottom,0px) + var(--kb,0px)) max(16px,env(safe-area-inset-right,0px));overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  box-shadow:inset 0 1px 0 #d9b25f,inset 0 2px 0 #1b1005,inset 0 3px 0 #6d4a1a,0 -18px 44px rgba(0,0,0,.75);animation:sheet-in .26s cubic-bezier(.2,.8,.25,1);transition:max-height .24s ease,transform .2s ease}
+@keyframes sheet-in{from{transform:translateY(46px);opacity:.4}to{transform:none;opacity:1}}
+.ph.sheet-tall .panel{max-height:94%}
+.ph.typing .panel{max-height:calc(86% + var(--kb,0px))}
+.ph .grab{display:block;flex:none;height:22px;margin:0 -16px -16px;touch-action:none;cursor:grab;position:relative}
+.ph .grab::after{content:"";position:absolute;left:50%;top:9px;width:46px;height:5px;margin-left:-23px;border-radius:9px;background:linear-gradient(180deg,#f6e2a6,#a8701f)}
+.ph .panel-head{position:sticky;top:0;z-index:4;margin:0 -16px;padding:8px 16px;touch-action:none;background:linear-gradient(180deg,#1c150c 78%,rgba(28,21,12,0))}
+.ph .panel-head .icon-btn{width:46px;height:46px;border-radius:50%;background:#17110a}
+.ph .pv-photo,.ph .pv-photo.pv-mourn{margin-top:26px}
+
+/* ---------- windows: full width, close button always in reach ---------- */
+.ph dialog{width:calc(100vw - 20px);max-width:none;max-height:calc(100dvh - 20px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));border-radius:16px}
+.ph dialog:not(.xd){padding:16px}
+.ph dialog .xd-head{position:sticky;top:0;z-index:2}
+.ph dialog .icon-btn{width:46px;height:46px;border-radius:50%}
+.ph .dlg-actions .btn{flex:1 1 44%}
+.ph input:not([type=checkbox]):not([type=radio]):not([type=range]),.ph select,.ph textarea{font-size:max(16px,1rem)}
+.ph .qchip{min-height:44px;padding:10px 15px;font-size:16px}
+.ph .qpop{gap:8px;max-width:min(calc(100vw - 20px),350px);box-sizing:border-box}
+.ph .ev button,.ph .linkish{min-height:44px}
+.ph .member .acts .btn,.ph .today .btn{min-height:44px}
+.ph .check{min-height:48px}.ph .check input{width:24px;height:24px}
+.ph .range input{min-height:44px}
+.ph .thumb{min-height:44px}
+.ph .album{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ph .today{padding-block:6px}
+.ph .gate{padding:max(16px,env(safe-area-inset-top,0px)) 14px max(16px,env(safe-area-inset-bottom,0px))}
+.ph .show-bar{flex-wrap:wrap;gap:8px;padding-inline:10px}
+.ph .show-frame img,.ph .show-frame canvas{max-width:92vw;max-height:56vh}
+.ph-app{display:block;margin:4px auto 16px;border-radius:22px;box-shadow:0 0 0 1px #6d4a1a,0 12px 30px #000}
+.ph-trees{display:flex;flex-direction:column;gap:10px}
+
+/* ---------- a phone on its side: the bar stands along the edge, so the picture keeps its height ---------- */
+@media (max-height:520px) and (min-width:560px){
+  .ph{--dock:calc(66px + env(safe-area-inset-left,0px))}
+  .ph .bar{min-height:46px;padding-block:1px;margin-inline-start:var(--dock)}
+  .ph .ph-head{min-height:44px}.ph .ph-head img{width:30px;height:30px}.ph .ph-lines{flex-direction:row;align-items:baseline;gap:12px}
+  .ph .work{margin-inline-start:var(--dock);flex-direction:row}
+  .ph .dock{position:fixed;inset-block:0;inset-inline-start:0;width:var(--dock);height:auto;grid-template-columns:1fr;grid-auto-rows:minmax(0,1fr);padding:max(6px,env(safe-area-inset-top,0px)) 0 max(6px,env(safe-area-inset-bottom,0px)) env(safe-area-inset-left,0px);box-shadow:1px 0 0 #6d4a1a,2px 0 0 #1b1005,3px 0 0 #d9b25f80}
+  .dk{height:auto}
+  .ph.has-panel .dock{display:grid}
+  .ph .panel{width:min(400px,54%);max-height:none;margin:0;border-radius:16px 0 0 0;animation:none}
+  .ph.sheet-tall .panel,.ph.typing .panel{max-height:none}
+  .ph .grab{display:none}
+  .ph .today{margin-inline-start:var(--dock)}
+  .ph .show-slide{padding-block:2vh 16vh;gap:1vh}
+  .ph .gate-card{padding-top:60px}
+}
+/* ---------- a tablet: the same bar, with the page about someone standing beside the tree ---------- */
+@media (min-width:761px) and (min-height:521px){
+  .ph .work{flex-direction:row}
+  .ph .panel{width:400px;max-height:none;margin:0;border-radius:0;animation:none}
+  .ph .grab{display:none}
+  .ph.has-panel .dock{display:grid}
+  .ph.sheet-tall .panel,.ph.typing .panel{max-height:none}
+  .ph .ph-lines{flex-direction:row;align-items:baseline;gap:14px}
+}
+@media (min-width:520px) and (min-height:521px){.ph .dock{grid-template-columns:repeat(var(--n,5),minmax(0,120px));justify-content:center}}
+@media (prefers-reduced-motion:reduce){.ph .panel{animation:none;transition:none}}
+
+@media (pointer:coarse){.qchip{min-height:44px;font-size:16px}.pv-link{min-height:44px;display:inline-flex;align-items:center}.range input{min-height:44px}.viewport{touch-action:pan-x pan-y}}

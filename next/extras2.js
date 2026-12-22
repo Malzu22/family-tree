@@ -33,8 +33,8 @@ function drawCard(kind, id, zimg) {
   c.fillStyle = T.bg; c.fillRect(0, 0, 1080, 1350);
   if (A.art.stone) { const pat = c.createPattern(A.art.stone, 'repeat'); try { pat.setTransform(new DOMMatrix().scale(1.1)); } catch (e) {} c.fillStyle = pat; c.fillRect(0, 0, 1080, 1350); }
   const glow = c.createRadialGradient(540, 560, 60, 540, 560, 820); glow.addColorStop(0, 'rgba(' + T.glow + ',.26)'); glow.addColorStop(1, 'rgba(' + T.glow + ',0)'); c.fillStyle = glow; c.fillRect(0, 0, 1080, 1350);
-  if (A.art.ring) { c.save(); c.translate(540, 675); c.rotate(Math.PI / 2); c.globalAlpha = .9; c.drawImage(A.art.ring, -675, -540, 1350, 1080); c.restore(); }
-  A.pool(c, 60, 40, 960, 300, .7); A.pool(c, 40, 860, 1000, 470, .85);
+  c.globalAlpha = .9; A.corners(c, 1080, 1350, .56); c.globalAlpha = 1;
+  A.pool(c, 20, 30, 1040, 270, .8); A.pool(c, 40, 900, 1000, 440, .8);
   const head = (text, y, size) => { if (!A.carved(c, text, 540, y, size)) line(c, text, y + size * .35, 700, size, FT.FD, 900, A.leaf(c)); };
   const gold = A.leaf(c), now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const next = q => { let d = new Date(today.getFullYear(), q.m - 1, q.d || 1); if (d < today) d = new Date(today.getFullYear() + 1, q.m - 1, q.d || 1); return d; };
@@ -47,7 +47,9 @@ function drawCard(kind, id, zimg) {
   if (kind === 'wedding') {
     const b = P0[id], aId = FT.primaryOf(id), a = P0[aId], q = FT.dp(b.wed), n = q.y ? next(q).getFullYear() - q.y : 0;
     head('HAPPY ANNIVERSARY', 140, 74); line(c, 'ذكرى زواج سعيدة', 248, 700, 60, 'Amiri,' + FT.FS, 900, gold);
-    A.rule3d(c, 540, 868, 640); frame(aId, 128, 356, 376, 431); frame(id, 576, 356, 376, 431);
+    /* two circles of gold, linked: one around each of them */
+    A.ringAt(c, 'tall', 312, 590, 262, 298); A.ringAt(c, 'tall', 768, 590, 262, 298, true); c.save(); c.beginPath(); c.arc(540, 745, 64, 0, Math.PI * 2); c.clip(); A.ringAt(c, 'tall', 312, 590, 262, 298); c.restore();
+    frame(aId, 154, 412, 316, 362); frame(id, 610, 412, 316, 362);
     en = enName(a) + ' & ' + enName(b); ar = arName(a) + ' و' + arName(b); name = en;
     sub = (n > 0 ? n + (n === 1 ? ' year' : ' years') + ' · ' : '') + EN_FULL[q.m - 1] + (q.d ? ' ' + q.d : '') + (q.y ? ', ' + q.y : '');
     subAr = (n > 0 ? LNG.arNum(n) + ' ' + (n > 10 ? 'عامًا' : n > 2 ? 'أعوام' : n === 2 ? 'عامان' : 'عام') + ' · ' : '') + (q.d ? LNG.arNum(q.d) + ' ' : '') + LNG.arMonths[q.m - 1] + (q.y ? ' ' + LNG.arNum(q.y) : '');
@@ -57,8 +59,8 @@ function drawCard(kind, id, zimg) {
     const p = P0[id], q = FT.dp(p.born), n = q.y ? next(q).getFullYear() - q.y : 0, z = LNG.zodiac(q.m, q.d);
     head('HAPPY BIRTHDAY', 104, 84); line(c, 'عيد ميلاد سعيد', 208, 700, 58, 'Amiri,' + FT.FS, 900, gold);
     /* the person inside the ensō, their zodiac figure beneath */
-    frame(id, 344, 300, 392, 450);
-    if (zimg) { const hh = 170, ww = Math.min(360, hh * zimg.naturalWidth / zimg.naturalHeight), h2 = ww * zimg.naturalHeight / zimg.naturalWidth; c.drawImage(zimg, 540 - ww / 2, 985 - h2, ww, h2); }
+    A.ringAt(c, 'mid', 540, 562, 352, 296); frame(id, 384, 372, 312, 358);
+    if (zimg) { const hh = 136, ww = Math.min(330, hh * zimg.naturalWidth / zimg.naturalHeight), h2 = ww * zimg.naturalHeight / zimg.naturalWidth; c.drawImage(zimg, 540 - ww / 2, 1004 - h2, ww, h2); }
     en = enName(p); ar = p.ar.trim(); name = en;
     sub = (n > 0 && n < 125 ? 'Turning ' + n + ' · ' : '') + EN_FULL[q.m - 1] + ' ' + q.d + (z ? ' · ' + z.en : '');
     subAr = (n > 0 && n < 125 ? 'يبلغ ' + LNG.arNum(n) + ' · ' : '') + LNG.arNum(q.d) + ' ' + LNG.arMonths[q.m - 1] + (z ? ' · برج ' + z.ar : '');
@@ -73,7 +75,7 @@ function card(kind, id) {
   if (!FT.tree || !FT.tree.people[id]) return;
   const q = FT.dp(FT.tree.people[id].born);
   let blob = null, url = '', fileName = 'Card.png';
-  zodiacPic(kind === 'wedding' ? null : LNG.zodiac(q.m, q.d)).then(zimg => {
+  Promise.all([zodiacPic(kind === 'wedding' ? null : LNG.zodiac(q.m, q.d)), FT.paint.ringReady(kind === 'wedding' ? 'tall' : 'mid')]).then(([zimg]) => {
     if (!FT.tree || !FT.tree.people[id]) return;
     const made = drawCard(kind, id, zimg);
     fileName = (kind === 'wedding' ? 'Anniversary ' : 'Birthday ') + made.name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() + '.png';

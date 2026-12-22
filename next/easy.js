@@ -189,13 +189,14 @@ const helpD = el('dialog', { class: 'wide xd', id: 'helpd', 'aria-labelledby': '
 document.body.append(helpD);
 function openHelp() {
   helpD.textContent = '';
+  const phone = document.documentElement.classList.contains('ph');
   const steps = [
     [P('Tap a picture', 'اضغط على أي صورة'), P('to see that person: their birthday, where they live, their family and stories.', 'لرؤية ذلك الشخص: عيد ميلاده ومكان سكنه وعائلته وحكاياته.')],
-    [P('Roll the mouse wheel', 'أدِر عجلة الفأرة'), P('over the tree to zoom in and out where the pointer is, or use + and −. Hold and drag to move around. On a phone, pinch with two fingers.', 'فوق الشجرة للتكبير والتصغير حيث يكون المؤشر، أو استخدم + و −. اضغط واسحب للتنقل. على الهاتف استخدم إصبعين.')],
-    [P('Find someone', 'البحث عن شخص'), P('lets you type a name and jump straight to them.', 'تتيح لك كتابة اسم والانتقال إليه مباشرة.')],
-    [P('Edit mode', 'وضع التعديل'), P('lets you tap anyone and add a brother, sister, child, husband or wife, parents, a pet or a friend right away.', 'يتيح لك الضغط على أي شخص وإضافة أخ أو أخت أو ابن أو زوج أو الوالدين أو حيوان أليف أو صديق مباشرة.')],
+    phone ? [P('One finger moves the tree, two fingers zoom', 'إصبع واحد يحرّك الشجرة وإصبعان للتكبير'), P('in and out. In the whole family, touch the small map to jump to any side.', 'والتصغير. وفي العائلة كلها اضغط على الخريطة الصغيرة للانتقال إلى أي جهة.')] : [P('Roll the mouse wheel', 'أدِر عجلة الفأرة'), P('over the tree to zoom in and out where the pointer is, or use + and −. Hold and drag to move around.', 'فوق الشجرة للتكبير والتصغير حيث يكون المؤشر، أو استخدم + و −. اضغط واسحب للتنقل.')],
+    [phone ? P('Find', 'بحث') : P('Find someone', 'البحث عن شخص'), P('lets you type a name and jump straight to them.', 'تتيح لك كتابة اسم والانتقال إليه مباشرة.')],
+    [phone ? P('Edit', 'تعديل') : P('Edit mode', 'وضع التعديل'), P('lets you tap anyone and add a brother, sister, child, husband or wife, parents, a pet or a friend right away.', 'يتيح لك الضغط على أي شخص وإضافة أخ أو أخت أو ابن أو زوج أو الوالدين أو حيوان أليف أو صديق مباشرة.')],
     [P('More', 'المزيد'), P('has birthdays, family news, recipes, the map and the slideshow.', 'فيه أعياد الميلاد وأخبار العائلة والأطباق والخريطة وعرض الصور.')],
-    [P('Whole family', 'العائلة كلها'), P('at the top puts every side of the family together in one tree. Family trees in More shows each side on its own (a mother’s family, a wife’s family), or two families side by side with the couple who joins them in the middle.', 'في الأعلى تجمع كل جوانب العائلة في شجرة واحدة. و«أشجار العائلة» في «المزيد» تعرض كل جانب وحده (عائلة الأم، عائلة الزوجة)، أو عائلتين جنبًا إلى جنب والزوجان اللذان يجمعانهما في الوسط.')],
+    [phone ? P('Everyone', 'الجميع') : P('Whole family', 'العائلة كلها'), phone ? P('puts every side of the family together in one tree. Tap the family name at the top to choose one side on its own.', 'يجمع كل جوانب العائلة في شجرة واحدة. اضغط اسم العائلة في الأعلى لاختيار جانب وحده.') : P('at the top puts every side of the family together in one tree. Family trees in More shows each side on its own (a mother’s family, a wife’s family), or two families side by side with the couple who joins them in the middle.', 'في الأعلى تجمع كل جوانب العائلة في شجرة واحدة. و«أشجار العائلة» في «المزيد» تعرض كل جانب وحده (عائلة الأم، عائلة الزوجة)، أو عائلتين جنبًا إلى جنب والزوجان اللذان يجمعانهما في الوسط.')],
     ['عربي / English', P('switches the whole site between Arabic and English.', 'يبدّل الموقع كله بين العربية والإنجليزية.')]
   ];
   const ol = el('ol', { class: 'help-steps' });

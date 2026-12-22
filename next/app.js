@@ -3,7 +3,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const LNG = window.FTLang, KIN = window.FTKin;
-const SG = 34, CG = 30, VG = 104, PADX = 70, PADT = 54, PADB = 86, TITLE_H = 134;
+const SG = 34, CG = 30, VG = 104, PADX = 70, TITLE_H = 134; let PADT = 54, PADB = 86;
 const CARD = { w: 150, h: 172 }, FEAT = { w: 228, h: 262 };
 const FD = '"Cinzel","Amiri","Trajan Pro",Georgia,serif';
 const FS = '"Cormorant Garamond","Amiri","Palatino Linotype",Palatino,Georgia,serif';
@@ -449,14 +449,14 @@ function render() {
   T = THEMES[tree.theme] || THEMES.onyx;
   L.emblems = window.FTH ? FTH.place(L, CARD.h, ringMap()) : [];
   const t1 = performance.now();
-  const vw = Math.max(200, viewport.clientWidth - 32), vh = Math.max(200, viewport.clientHeight - 32);
-  if (zoomMode === 'fit') { const zf = Math.min(1, vw / L.W), zc = Math.min(zf, vh / L.H); zoom = Math.max(zc, Math.min(zf, .62)); }
+  const edge = document.documentElement.classList.contains('ph') ? 0 : 32, vw = Math.max(200, viewport.clientWidth - edge), vh = Math.max(200, viewport.clientHeight - edge);
+  if (zoomMode === 'fit') { const zf = Math.min(1, vw / L.W), zc = Math.min(zf, vh / L.H); zoom = Math.max(zc, Math.min(zf, .62)); if (innerWidth <= 760 && L.W / L.H > 2.3) zoom = Math.max(zoom, vh / L.H * .98); }
   /* on a phone a whole tree would be too small to read: it opens at a readable size on the person in the middle,
      and Fit still shows all of it */
   let lookAt = null;
   const small = innerWidth < 620;
   if (phoneOpen && zoomMode === 'fit' && (small ? zoom < .42 : zoom < .3)) {
-    zoomMode = 'manual'; zoom = small ? .5 : clamp(vh / L.H, .34, .62);
+    zoomMode = 'manual'; zoom = small ? clamp(vh / L.H, .47, .62) : clamp(vh / L.H, .34, .62);
     const id = centerIds().find(x => L.members.some(m => m.id === x)), m = id && L.members.find(x => x.id === id), cx = starX(L);
     lookAt = { x: cx != null ? cx : L.W / 2, y: m ? m.y + m.h * .4 : L.H * .4 };
   }
@@ -479,7 +479,7 @@ function render() {
     baseK = cv.width / L.W;
     const c = cv.getContext('2d'); c.save(); c.setTransform(cv.width / L.W, 0, 0, cv.height / L.H, 0, 0);
     try { scene(c, { bg: backdropFor() }); } finally { c.restore(); }
-    paintedSig = sig;
+    paintedSig = sig; hook('painted');
     if (window.__ftPerf) c.getImageData(0, 0, 1, 1);
     t2 = performance.now();
   }
@@ -518,7 +518,7 @@ function paintInSteps() {
     tiles = null;
     const [w2, h2] = baseSize();
     if (w2 !== cw || h2 !== ch || paintedSig !== sig) return;
-    next.id = 'cv'; cv.replaceWith(next); cv = next; baseK = cw / L.W;
+    next.id = 'cv'; cv.replaceWith(next); cv = next; baseK = cw / L.W; hook('painted');
     sharpen();
   };
   job.raf = requestAnimationFrame(step);
@@ -1146,7 +1146,18 @@ function centerOnStar(q) {
 /* children always stand side by side in one row (Mohammed preferred that to the compact columns, which
    layoutOne(skip, true) can still draw) */
 function snug(skip) { return layoutOne(skip); }
-function layout() { const o = layoutTree(); return genMode() ? byGenerations(o) : o; }
+function layout() {
+  const once = () => { const o = layoutTree(); return genMode() ? byGenerations(o) : o; };
+  let o = once(); if (!o || !o.title) return o;
+  /* room at the top and the bottom, so the family's name and the last row stand inside the gold circle and not on it */
+  for (let i = 0; i < 2; i++) {
+    const r = ringOf(o.W, o.H), rx = r.w * .432, u = Math.min(.8, Math.max(60, (o.title.w - 190) * .43) / rx), drop = r.h * (.5 - r.R.p) * (1 - Math.pow(1 - Math.pow(u, 2.1), 1 / 2.1));
+    const top = Math.round(Math.max(54, r.inner + drop - 4) / 8) * 8, bot = Math.round(Math.max(86, r.inner + 4) / 8) * 8;
+    if (Math.abs(top - PADT) < 12 && Math.abs(bot - PADB) < 12) break;
+    PADT = top; PADB = bot; o = once();
+  }
+  return o;
+}
 /* the tree can stand as one wide tree, or generation by generation: one band per generation, oldest at the top,
    a long generation wrapping onto more lines, so the whole family takes the shape of a pyramid */
 let layoutPick = (() => { try { return localStorage.getItem('ft-layout2') || 'tree'; } catch (e) { return 'tree'; } })();
@@ -1239,14 +1250,20 @@ function byGenerations(o) {
     byLine.forEach((ks, kl) => {
       const st = (fi++ % 4) * 9, band = bands[hl.g], kb = bands[kl.g];
       const xs = ks.map(m => m.cx), x0 = Math.min(...xs), x1 = Math.max(...xs), tx = (x0 + x1) / 2;
-      let cx = ox, cy = Math.max(hm.y + hm.h, mate ? mate.y + mate.h : 0) + 6;
+      let cx = ox, cy = Math.max(hm.y + hm.h, mate ? mate.y + mate.h : 0) + (mate && (P[mate.id].wed || P[h].wed) && dp(P[mate.id].wed || P[h].wed) ? 30 : 6);
       const pts = [[cx, cy]], go = (nx, ny) => { if (nx !== cx) { pts.push([nx, cy]); cx = nx; } if (ny !== cy) { pts.push([cx, ny]); cy = ny; } };
       go(cx, hl.bottom + 46 + st);
       band.lines.slice(hl.i + 1).forEach(ln => { go(near(gapsOf(ln), cx), cy); go(cx, ln.bottom + 46 + st); });
       go(cx, band.bottom + 70 + st);
       kb.lines.slice(0, kl.i).forEach(ln => { go(near(gapsOf(ln), tx), cy); go(cx, ln.bottom + 46 + st); });
       const barY = kl.top - 28; go(tx, cy); go(tx, barY);
-      pts.forEach((p, i) => i ? wire.lineTo(p[0], p[1]) : wire.moveTo(p[0], p[1]));
+      /* every turn is rounded, the way a gold wire bends */
+      pts.forEach((p, i) => {
+        if (!i) { wire.moveTo(p[0], p[1]); return; }
+        const n = pts[i + 1], a = pts[i - 1]; if (!n) { wire.lineTo(p[0], p[1]); return; }
+        const d1 = Math.hypot(p[0] - a[0], p[1] - a[1]), d2 = Math.hypot(n[0] - p[0], n[1] - p[1]), r = Math.min(R, d1 / 2, d2 / 2); if (r < 1) { wire.lineTo(p[0], p[1]); return; }
+        wire.lineTo(p[0] - (p[0] - a[0]) / d1 * r, p[1] - (p[1] - a[1]) / d1 * r); wire.quadraticCurveTo(p[0], p[1], p[0] + (n[0] - p[0]) / d2 * r, p[1] + (n[1] - p[1]) / d2 * r);
+      });
       if (ks.length > 1) { wire.moveTo(x0, barY); wire.lineTo(x1, barY); }
       const done = new Set();
       ks.forEach(m => {
@@ -1302,7 +1319,7 @@ function layoutTree() {
   const y = Math.max(...sky.map(k => k.b)) + GAPY;
   let lo = mb.l, hi = mb.r; items.forEach(it => { lo = Math.min(lo, it.l); hi = Math.max(hi, it.l + it.w); });
   /* the couple in the middle, unless that would leave a large empty half */
-  const halfC = Math.max(mid - lo, hi - mid) + PADX, halfT = (hi - lo) / 2 + PADX, useC = halfC <= halfT * 1.4;
+  const halfC = Math.max(mid - lo, hi - mid) + PADX, halfT = (hi - lo) / 2 + PADX, useC = halfC <= halfT * 1.12;
   const half = useC ? halfC : halfT, W = Math.round(2 * half), sx = half - (useC ? mid : (lo + hi) / 2), H = Math.round(Math.max(main.H, y - GAPY + PADB));
   const wire = new Path2D(), out = { W, H, members: [], segs: [], joints: [], notes: [], leaves: [], wire, subtitles: [], marks: [], links: [], bars: [], posts: [], focus: { x: W / 2, y: H * .45 } };
   const put = (q, dx, dy) => {
@@ -1612,7 +1629,9 @@ function layoutOne(skip, compact) {
 /* ---------- painting ---------- */
 /* ---------- painting style: gold leaf and kintsugi cracks on black stone, taken from the family's zodiac painting ---------- */
 const ART = {};
-['paper', 'gold', 'enso', 'stone', 'ring', 'em-shrine', 'em-gate', 'em-lam', 'em-zig', 'em-cuneL', 'em-cuneR', 'frame', 'latin', 'arabic', 'star', 'leaves', 'rule'].forEach(k => { const im = new Image(); im.onload = () => { ART[k] = im; if (k === 'gold') ART.silver = greyOf(im); renderSoon(); }; im.src = 'art/' + (k === 'ring' && Math.min(screen.width, screen.height) * (devicePixelRatio || 1) > 1000 && innerWidth > 1000 ? 'ring2' : k) + '.webp' + '?v=60'; });
+const ART_V = '?v=62', artWant = {}, artWait = {};
+function artLoad(k, file) { if (artWant[k]) return; artWant[k] = 1; const im = new Image(); im.onload = () => { ART[k] = im; if (k === 'gold') ART.silver = greyOf(im); renderSoon(); (artWait[k] || []).forEach(f => f()); delete artWait[k]; }; im.onerror = () => { setTimeout(() => { artWant[k] = 0; }, 4000); }; im.src = 'art/' + (file || k) + '.webp' + ART_V; }
+['paper', 'gold', 'enso', 'stone', 'corners', 'veins', 'em-shrine', 'em-gate', 'em-lam', 'em-zig', 'em-cuneL', 'em-cuneR', 'frame', 'latin', 'arabic', 'star', 'leaves', 'rule'].forEach(k => artLoad(k));
 function greyOf(im) {
   const cv2 = document.createElement('canvas'); cv2.width = im.naturalWidth; cv2.height = im.naturalHeight;
   const g = cv2.getContext('2d'); g.drawImage(im, 0, 0);
@@ -1657,8 +1676,8 @@ function carved(c, text, cx, cy, size) {
   c.save(); font(c, 700, size, FD); if ('letterSpacing' in c) c.letterSpacing = '0px';
   const gap = size * .05, chs = [...text], full = c.measureText(text).width + gap * (chs.length - 1); let x = cx - full / 2;
   chs.forEach((g, i) => {
-    const n = G3.chars.indexOf(g === '’' ? "'" : g), at = x + c.measureText(text.slice(0, i + 1)).width - c.measureText(g).width + gap * i;
-    if (n >= 0) c.drawImage(im, (n % G3.cols) * G3.cw * f, Math.floor(n / G3.cols) * G3.ch * f, G3.cw * f, G3.ch * f, at - G3.ox * q, cy + size * .35 - G3.oy * q, G3.cw * q, G3.ch * q);
+    const n = g === 'Q' ? 30 : G3.chars.indexOf(g === '’' ? "'" : g), wide = g === 'Q' ? 1.2 : 1, at = x + c.measureText(text.slice(0, i + 1)).width - c.measureText(g).width + gap * i;
+    if (n >= 0) c.drawImage(im, (n % G3.cols) * G3.cw * f, Math.floor(n / G3.cols) * G3.ch * f, G3.cw * f * wide, G3.ch * f * (g === 'Q' ? 1.05 : 1), at - G3.ox * q, cy + size * .35 - G3.oy * q, G3.cw * q * wide, G3.ch * q * (g === 'Q' ? 1.05 : 1));
   });
   c.restore(); return true;
 }
@@ -1858,7 +1877,7 @@ function ribbon(c, t0, small) {
   const t = t0 || L.title, cx = t.x + t.w / 2, y = t.y, h = t.h, size = small ? Math.min(t.size, 32) * .96 : t.size;
   c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
   font(c, 700, size, FD); const tw = c.measureText(t.text).width + size * .05 * t.text.length;
-  pool(c, cx - tw * .72, y - 30, tw * 1.44, h + 74, .62);
+  pool(c, cx - tw * .72, y - 30, tw * 1.44, h + 74, small ? .92 : .74);
   if (!carved(c, t.text, cx, y + h / 2 - 2, size)) {
     /* a name with other signs in it: gold with a carved edge */
     c.save(); halo(c, true); c.fillStyle = '#2a1704'; c.fillText(t.text, cx + 1.2, y + h / 2 - .6); c.restore();
@@ -1893,31 +1912,51 @@ function scene(c, o) {
   L.members.forEach(m => { if (seen(m.x, m.y, m.w, m.h, 80)) member(c, m); });
 }
 /* the stone ground behind the whole family */
-/* the gold ring. A tree about as wide as the picture gets the picture itself; a very wide one gets a row of rings in
-   their own shape, one of them around the tree's own title, with the cracks only in the four real corners */
-let rings = null, ringSmall = null;
-function ringArt(c, W, H) {
-  const im = ART.ring, iw = im.naturalWidth, ih = im.naturalHeight, shape = iw / ih;
-  if (W / H < 2.3) { c.drawImage(im, 0, 0, W, H); return; }
-  if (!rings || rings.im !== im) {
-    const a = document.createElement('canvas'); a.width = Math.min(iw, 1653); a.height = Math.round(a.width / shape); const x = a.getContext('2d'); x.drawImage(im, 0, 0, a.width, a.height);
-    x.globalCompositeOperation = 'destination-in'; x.translate(a.width * .507, a.height * .5); x.scale(a.width * .47, a.height * .62);
-    const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, '#000'); g.addColorStop(.93, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(-2, -2, 4, 4);
-    rings = { im, cv: a };
-  }
-  const n = Math.max(2, Math.round(W / (H * shape))), w = Math.max(H * shape, W / n), mid = L.title.x + L.title.w / 2;
-  c.save(); c.globalAlpha *= .8;
-  for (let k = Math.floor((0 - mid) / w - .5); mid + (k - .5) * w < W; k++) { c.save(); c.translate(mid + k * w, 0); if (k % 2) c.scale(-1, 1); c.drawImage(rings.cv, -w / 2, 0, w, H); c.restore(); }
-  c.restore();
-  /* the corners, cut from the same picture */
-  const cw = H * shape * .24, ch = H * .34;
-  [[0, 0, 0, 0], [iw * .76, 0, W - cw, 0], [0, ih * .66, 0, H - ch], [iw * .76, ih * .66, W - cw, H - ch]].forEach(q => c.drawImage(im, q[0], q[1], iw * .24, ih * .34, q[2], q[3], cw, ch));
+/* the gold circle. It is closed all the way round and comes in three shapes, so it is never pulled out of shape:
+   wide, nearly round, and tall. A very wide tree gets a chain of circles, each linked through the next.
+   p: how far the middle of the stroke stands from the top of the picture; t: half the stroke; both as a part of its height */
+/* waits for one of the ring pictures, but never for long */
+const ringReady = kind => new Promise(yes => { const k = 'ring-' + kind; artLoad(k, k + (LITE ? '-s' : '')); if (ART[k]) { yes(); return; } (artWait[k] = artWait[k] || []).push(yes); setTimeout(yes, 7000); });
+/* one circle of gold around a given middle, as wide and tall as asked */
+function ringAt(c, kind, cx, cy, rx, ry, turn) {
+  const im = ART['ring-' + kind], R = RINGS[kind]; if (!im) return false; const w = rx / (kind === 'wide' ? .425 : kind === 'mid' ? .432 : .435), h = ry / (.5 - R.p);
+  c.save(); c.imageSmoothingQuality = 'high'; if (T === THEMES.silver) try { c.filter = 'grayscale(1) brightness(1.12)'; } catch (e) {} c.translate(cx, cy); if (turn) c.scale(-1, 1); c.drawImage(im, -w / 2, -h / 2, w, h); c.restore(); return true;
+}
+const RINGS = { wide: { w: 2480, h: 1428, p: .063, t: .034 }, mid: { w: 2060, h: 1688, p: .0523, t: .029 }, tall: { w: 1680, h: 2050, p: .0421, t: .024 } };
+const LITE = Math.min(screen.width, screen.height) * (window.devicePixelRatio || 1) < 900;
+function ringOf(W, H) {
+  const a = W / H, chain = a > 2.3, kind = chain ? 'mid' : a > 1.46 ? 'wide' : a > 1 ? 'mid' : 'tall', k = 'ring-' + kind, R = RINGS[kind];
+  artLoad(k, k + (LITE ? '-s' : ''));
+  /* the stroke keeps a steady place near the edge however large the tree is */
+  const top = Math.min(R.p * H, 50 + H * .013), m = Math.max(0, (R.p * H - top) / (1 - 2 * R.p)), h = H + 2 * m;
+  return { im: ART[k], R, chain, x: chain ? 0 : -m * W / H * .5, y: -m, w: chain ? h * R.w / R.h : W + m * W / H, h, inner: top + R.t * h };
+}
+function ringArt(c, W, H, mid) {
+  const q = ringOf(W, H); if (!q.im) return false;
+  if (!q.chain) { c.drawImage(q.im, q.x, q.y, q.w, q.h); return true; }
+  const n = Math.max(2, Math.round(W / (q.w * .735))), step = W / n, m0 = mid == null ? W / 2 : mid, k0 = Math.floor((0 - m0) / step) - 1, at = [];
+  for (let k = k0; m0 + (k - .6) * step < W; k++) at.push([m0 + k * step, k]);
+  const one = (x, k) => { c.save(); c.translate(x, 0); c.drawImage(q.im, -q.w / 2, q.y, q.w, q.h); c.restore(); };
+  at.forEach(([x, k]) => one(x, k));
+  /* linked like a chain: at the lower crossing the earlier circle passes over the later one */
+  const rx = q.w * .432, ry = q.h * (.5 - q.R.p), u = Math.min(1, step / 2 / rx), cy = q.y + q.h / 2 + ry * Math.pow(1 - Math.pow(u, 2.1), 1 / 2.1), s = q.h * .085;
+  at.forEach(([x, k]) => { c.save(); c.beginPath(); c.ellipse(x + step / 2, cy, s, s, 0, 0, Math.PI * 2); c.clip(); one(x, k); c.restore(); });
+  return true;
+}
+/* the strokes and gold veins of the four corners, always in their own proportions, and a vein or two along the sides */
+function cornerArt(c, W, H, k) {
+  const im = ART.corners; if (!im) return;
+  const iw = im.naturalWidth / 2, ih = im.naturalHeight / 2, w = Math.min(W * .46, Math.max(420, Math.sqrt(Math.min(W, H * 1.9) * H) * .36)) * (k || 1), h = w * ih / iw;
+  [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([i, j]) => c.drawImage(im, i * iw, j * ih, iw, ih, i ? W - w : 0, j ? H - h : 0, w, h));
+  const v = ART.veins; if (!v || k || H < w * 1.5) return;
+  const vw = v.naturalWidth / 2, vh = v.naturalHeight, a = w * .42, b = a * vh / vw;
+  c.drawImage(v, 0, 0, vw, vh, 0, H * .56 - b / 2, a, b); c.save(); c.translate(W, H * .42 - b / 2); c.scale(-1, 1); c.drawImage(v, vw, 0, vw, vh, 0, 0, a, b); c.restore();
 }
 /* the same, small, for choosing where the emblems may stand */
+let ringSmall = null;
 function ringMap() {
-  if (!ART.ring) return null; if (L.W / L.H < 2.3) return ART.ring;
-  const key = [L.W, L.H, Math.round(L.title.x)].join(); if (ringSmall && ringSmall.key === key) return ringSmall.cv;
-  const a = document.createElement('canvas'); a.width = Math.ceil(L.W / 8); a.height = Math.ceil(L.H / 8); const x = a.getContext('2d'); x.scale(1 / 8, 1 / 8); ringArt(x, L.W, L.H); ringSmall = { key, cv: a }; return a;
+  const key = [L.W, L.H, Math.round(L.title.x), !!ringOf(L.W, L.H).im, !!ART.corners].join(); if (ringSmall && ringSmall.key === key) return ringSmall.cv;
+  const a = document.createElement('canvas'); a.width = Math.ceil(L.W / 8); a.height = Math.ceil(L.H / 8); const x = a.getContext('2d'); x.scale(1 / 8, 1 / 8); ringArt(x, L.W, L.H, L.title.x + L.title.w / 2); cornerArt(x, L.W, L.H); a.stamp = key; ringSmall = { key, cv: a }; return a;
 }
 function backdrop(c, W, H) {
   const rnd = mulberry(9173 + L.members.length * 131), grey = T === THEMES.silver;
@@ -1929,7 +1968,7 @@ function backdrop(c, W, H) {
   };
   /* Mohammed's design: dark stone, one great ring of gold around the family, gold cracks in the corners,
      and the emblems of Karbala, Babylon and Assyria in the empty places */
-  if (ART.stone && ART.ring) {
+  if (ART.stone) {
     const s = Math.sqrt(W * H / (1653 * 952));
     c.save(); const pat = c.createPattern(ART.stone, 'repeat');
     try { pat.setTransform(new DOMMatrix().scale(s)); } catch (e) {}
@@ -1937,7 +1976,7 @@ function backdrop(c, W, H) {
     c.fillStyle = pat; c.fillRect(0, 0, W, H); c.restore();
     if (T !== THEMES.onyx) glow();
     c.save(); if (grey) c.filter = 'grayscale(1) brightness(1.12)';
-    c.globalAlpha = .95; c.imageSmoothingQuality = 'high'; ringArt(c, W, H);
+    c.globalAlpha = .96; c.imageSmoothingQuality = 'high'; cornerArt(c, W, H); ringArt(c, W, H, L.title.x + L.title.w / 2);
     if (window.FTH) (L.emblems || []).forEach(e => FTH.draw(c, e, ART['em-' + e.kind], .92));
     c.restore();
     return;
@@ -2876,7 +2915,8 @@ $('undo').onclick = () => {
   if (selected && selected[0] !== '#' && !tree.people[selected]) closePanel(); else fillPanel();
   touch();
 };
-$('zin').onclick = () => setZoom(1.25); $('zout').onclick = () => setZoom(.8); $('zfit').onclick = () => setZoom(0);
+const midGlide = f => { if (!L || stage.hidden) return; const r = viewport.getBoundingClientRect(); glide(zoom * f, r.left + r.width / 2, r.top + r.height / 2); };
+$('zin').onclick = () => innerWidth <= 760 ? midGlide(1.4) : setZoom(1.25); $('zout').onclick = () => innerWidth <= 760 ? midGlide(1 / 1.4) : setZoom(.8); $('zfit').onclick = () => setZoom(0);
 /* the mouse wheel zooms the tree in and out around the pointer (a trackpad pinch too);
    Shift + wheel or a sideways swipe still moves the tree, as does dragging it */
 let wheelZ = 0, wheelAt = null, wheelRaf = 0, wheelRest = 0;
@@ -2894,15 +2934,53 @@ function wheelFrame() {
   wheelRaf = 0;
   const z = wheelZ; wheelZ = 0;
   if (!L || !tree || stage.hidden || Math.abs(z - zoom) < 1e-4) return;
-  const r0 = stage.getBoundingClientRect(), fx = (wheelAt.x - r0.left) / Math.max(1, r0.width), fy = (wheelAt.y - r0.top) / Math.max(1, r0.height);
-  zoomMode = 'manual'; zoom = z;
+  zoomTo(z, wheelAt.x, wheelAt.y, spotAt(wheelAt.x, wheelAt.y));
+}
+/* the spot of the tree under a point of the screen, and the tree at a new size with a spot held under a point */
+const spotAt = (x, y) => { const r = stage.getBoundingClientRect(); return { fx: (x - r.left) / Math.max(1, r.width), fy: (y - r.top) / Math.max(1, r.height) }; };
+function zoomTo(z, x, y, spot) {
+  zoomMode = 'manual'; zoom = clamp(z, .05, MAXZ);
   stopTiles(); clearTimeout(paintLater); paintLater = 0; clearTimeout(sharpTimer); sharpTimer = 0;
   stage.style.width = Math.round(L.W * zoom) + 'px'; stage.style.height = Math.round(L.H * zoom) + 'px';
   hits.style.transform = 'scale(' + zoom + ')';
   if (sharpBox && !sharp.hidden) { const q = sharpBox; sharp.style.left = q.x * zoom + 'px'; sharp.style.top = q.y * zoom + 'px'; sharp.style.width = q.w * zoom + 'px'; sharp.style.height = q.h * zoom + 'px'; }
   clearTimeout(wheelRest); wheelRest = setTimeout(() => { wheelRest = 0; render(); }, 160);
   const r1 = stage.getBoundingClientRect();
-  viewport.scrollLeft += r1.left + fx * r1.width - wheelAt.x; viewport.scrollTop += r1.top + fy * r1.height - wheelAt.y;
+  viewport.scrollLeft += r1.left + spot.fx * r1.width - x; viewport.scrollTop += r1.top + spot.fy * r1.height - y;
+}
+/* two fingers on a phone: the tree grows and moves with them, while the buttons stay where they are */
+(() => {
+  let g = null, raf2 = 0, last = null, tapAt = 0, tapX = 0, tapY = 0, one = null;
+  const two = e => { const a = e.touches[0], b = e.touches[1]; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; };
+  const least = () => Math.max(.05, Math.min(.3, Math.min(viewport.clientWidth / L.W, viewport.clientHeight / L.H) * .92));
+  viewport.addEventListener('touchstart', e => {
+    if (!L || !tree || stage.hidden) return;
+    if (e.touches.length === 2) { const q = two(e); g = { d: q.d, z: zoom, spot: spotAt(q.x, q.y) }; one = null; if (e.cancelable) e.preventDefault(); return; }
+    one = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), who: !!e.target.closest('.hit') } : null;
+  }, { passive: false });
+  viewport.addEventListener('touchmove', e => {
+    if (one && Math.hypot(e.touches[0].clientX - one.x, e.touches[0].clientY - one.y) > 9) one = null;
+    if (!g || e.touches.length < 2) return; if (e.cancelable) e.preventDefault(); last = two(e);
+    if (!raf2) raf2 = requestAnimationFrame(() => { raf2 = 0; if (g && last) zoomTo(Math.max(least(), g.z * last.d / g.d), last.x, last.y, g.spot); });
+  }, { passive: false });
+  const done = e => {
+    if (g && e.touches.length < 2) { g = null; last = null; return; }
+    /* two quick taps on an empty place: closer, or back out when already close */
+    if (!one || one.who || e.touches.length || Date.now() - one.t > 260) { one = null; return; }
+    const now = Date.now(); if (now - tapAt < 330 && Math.hypot(one.x - tapX, one.y - tapY) < 34) { tapAt = 0; if (e.cancelable) e.preventDefault(); glide(zoom < .95 ? Math.min(1.15, zoom * 1.9) : .5, one.x, one.y); } else { tapAt = now; tapX = one.x; tapY = one.y; }
+    one = null;
+  };
+  viewport.addEventListener('touchend', done, { passive: false }); viewport.addEventListener('touchcancel', () => { g = one = last = null; });
+  /* Safari's own pinch would grow the whole page */
+  viewport.addEventListener('gesturestart', e => e.preventDefault()); viewport.addEventListener('gesturechange', e => e.preventDefault());
+})();
+/* the zoom slides to its new size instead of jumping */
+let glideRaf = 0;
+function glide(z1, x, y) {
+  if (!L || !tree || stage.hidden) return; cancelAnimationFrame(glideRaf);
+  const z0 = zoom, spot = spotAt(x, y), t0 = performance.now(), ms = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : 260; z1 = clamp(z1, .05, MAXZ);
+  const step = now => { const t = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - t, 3); zoomTo(z0 * Math.pow(z1 / z0, e), x, y, spot); if (t < 1) glideRaf = requestAnimationFrame(step); };
+  glideRaf = requestAnimationFrame(step);
 }
 $('save').onclick = () => savePicture(false);
 $('shot-qr').addEventListener('change', () => { try { localStorage.setItem(QR_KEY, $('shot-qr').checked ? 'on' : 'off'); } catch (e) {} $('shot').close(); savePicture(lastPrint); });
@@ -3001,7 +3079,7 @@ window.FT = {
   get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree, pairList, renameTree, isPair: () => isPairId(treeId),
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, canEditHere: () => canShape() || routing(), repaint() { paintedSig = ''; renderSoon(); }, reveal, readPhoto, download, loadGeo, locate, norm,
-  paint: { get art() { return ART; }, leaf: c => leaf(c), brush, brushFrame, crack, fleck, mulberry, frame3d, carved, rule3d, pool },
+  paint: { get art() { return ART; }, leaf: c => leaf(c), brush, brushFrame, crack, fleck, mulberry, frame3d, carved, rule3d, pool, ringReady, ringAt, corners: (c, W, H, k) => cornerArt(c, W, H, k) },
   showDate, dp, newId, fileName, albumList: id => be.list(albumPath(id)), okPhoto, MON, FD, FS
 };
 LNG.onChange(() => { if (!be) return; if (selected) fillPanel(); if (!$('status').classList.contains('err')) status(hint()); drawGate(); renderSoon(); hook('lang'); });
