@@ -39,7 +39,7 @@ function frameOf(cv, dpr) {
   const w = work.getBoundingClientRect(), r = viewport.getBoundingClientRect();
   Object.assign(cv.style, { left: r.left - w.left + 'px', top: r.top - w.top + 'px', width: r.width + 'px', height: r.height + 'px' });
   const W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr)); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const s = FT.view.stage.getBoundingClientRect(); return { w: r.width, h: r.height, ox: s.left - r.left, oy: s.top - r.top, sw: s.width, sh: s.height };
+  const s = FT.view.stage.getBoundingClientRect(); return { kx: W / r.width, ky: H / r.height, w: r.width, h: r.height, ox: s.left - r.left, oy: s.top - r.top, sw: s.width, sh: s.height };
 }
 /* draws the part of a whole-tree picture that is inside the window */
 function part(c, pic, f, L) {
@@ -72,7 +72,7 @@ function reveal(tries) {
   const rowBottom = i => { const r = L.members.filter(m => Math.round(m.py / 40) === ys[i]); return Math.max(...r.map(m => m.y + m.h)); };
   const stops = ys.map((_, i) => rowBottom(i)), draw = now => {
     const t = now - t0, V2 = FT.view; if (t > last || V2.L !== L || Math.abs(V2.zoom - z) > .0001 || viewport.scrollLeft !== sx || viewport.scrollTop !== sy) { stop(); return; }
-    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, f.w, f.h);
+    f = frameOf(cv, dpr); c.setTransform(f.kx, 0, 0, f.ky, 0, 0); c.clearRect(0, 0, f.w, f.h);
     part(c, V2.bg, f, L);
     /* branches grow down to the next generation just before it appears */
     const k = clamp((t - 120) / step, 0, ys.length), i = Math.min(ys.length - 1, Math.floor(k)), top = i ? stops[i - 1] : 0, cut = (top + (stops[i] - top) * ease(clamp(k - i, 0, 1))) * z + f.oy + 30;
@@ -101,21 +101,21 @@ const mk = first => ({ x: Math.random(), y: first ? Math.random() : 1.04, v: .01
 function catchGold() {
   const V = FT.view; if (!V.painted || V.stage.hidden) return null;
   const r = phone() ? .75 : .6, a = document.createElement('canvas'); a.width = Math.round(box.w * r); a.height = Math.round(box.h * r); if (a.width < 40 || a.height < 40) return null;
-  const c = a.getContext('2d'); c.scale(r, r); full(c, V, box); c.globalCompositeOperation = 'multiply'; full(c, V, box);
+  const c = a.getContext('2d'); c.scale(a.width / box.w, a.height / box.h); full(c, V, box); c.globalCompositeOperation = 'multiply'; full(c, V, box);
   c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; V.L.members.forEach(m => { const z = V.zoom; c.fillRect((m.px + 10) * z + box.ox, (m.py + 10) * z + box.oy, (m.pw - 20) * z, (m.ph - 20) * z); });
-  return { a, sl: viewport.scrollLeft, st: viewport.scrollTop, z: V.zoom };
+  return { a, sl: viewport.scrollLeft, st: viewport.scrollTop, z: V.zoom, ox: box.ox, oy: box.oy, L: V.L };
 }
 function tick(now) {
   if (!running) return; requestAnimationFrame(tick);
   if (now - prev < 32) return; const dt = Math.min(.1, (now - prev) / 1000); prev = now;
   const busy = sky.hidden || document.hidden || showing || filming || !FT.tree;
   if (busy || now - awake > (phone() ? 26000 : 180000)) { if (now - awake > (phone() ? 26000 : 180000)) { running = false; k2.clearRect(0, 0, sky.width, sky.height); } return; }
-  const dpr = Math.min(devicePixelRatio || 1, 1.25); box = frameOf(sky, dpr); k2.setTransform(dpr, 0, 0, dpr, 0, 0); k2.clearRect(0, 0, box.w, box.h);
+  const dpr = Math.min(devicePixelRatio || 1, 1.25); box = frameOf(sky, dpr); k2.setTransform(box.kx, 0, 0, box.ky, 0, 0); k2.clearRect(0, 0, box.w, box.h);
   const V = FT.view;
   if (!sweep && now > nextSweep && V.painted) { lit = catchGold(); if (lit) sweep = now; nextSweep = now + 11000; }
   if (sweep) {
     const p = (now - sweep) / 2100;
-    if (p >= 1 || !lit || lit.sl !== viewport.scrollLeft || lit.st !== viewport.scrollTop || lit.z !== V.zoom) { sweep = 0; lit = null; }
+    if (p >= 1 || !lit || lit.sl !== viewport.scrollLeft || lit.st !== viewport.scrollTop || lit.z !== V.zoom || lit.L !== V.L || Math.abs(lit.ox - box.ox) > .3 || Math.abs(lit.oy - box.oy) > .3) { sweep = 0; lit = null; }
     else {
       const d = box.h * .55, x = -d - 160 + (box.w + 2 * d + 320) * (p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
       k2.save(); k2.drawImage(lit.a, 0, 0, box.w, box.h); k2.globalCompositeOperation = 'destination-in'; const g = k2.createLinearGradient(x - 170, 0, x + 170, box.h * .35); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.5, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); k2.fillStyle = g; k2.fillRect(0, 0, box.w, box.h); k2.restore();
