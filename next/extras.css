@@ -1,0 +1,323 @@
+/* Styles for the language switch and the extra family features (news, stories, recipes, cards, journeys, slideshow). */
+html[lang=ar] body{font-family:"Tajawal",var(--ui)}
+html[lang=ar] .panel h2,html[lang=ar] dialog h2,html[lang=ar] .gate-card h1,html[lang=ar] .notice h2{font-family:"Amiri",var(--serif)}
+/* the poster keeps its own left-to-right scrolling whatever the language */
+.viewport{direction:ltr}
+[dir=rtl] .panel{border-left:0;border-right:1px solid var(--line)}
+[dir=rtl] .rowb{text-align:right}
+[dir=rtl] .rowb small{text-align:left}
+[dir=rtl] .zoom button:first-child{border-radius:0 6px 6px 0}
+[dir=rtl] .zoom button:last-child{border-radius:6px 0 0 6px}
+[dir=rtl] .zoom button+button{margin-left:0;margin-right:-1px}
+[dir=rtl] #map-list,[dir=rtl] .xd ol{padding-left:0;padding-right:1.4rem}
+[dir=rtl] dialog.wide{text-align:right}
+[dir=rtl] #p-back svg{transform:scaleX(-1)}
+@media (max-width:760px){[dir=rtl] .panel{border-right:0} #lang{display:none}}
+@media (min-width:761px){#x-lang{display:none}}
+
+.badge{flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:linear-gradient(#f0d58a,#b98a35);color:#1b1304;
+  font-size:.82rem;font-weight:500;display:inline-grid;place-items:center;box-sizing:border-box}
+.tool .badge{margin-inline-start:6px;vertical-align:middle}
+.today{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px max(16px,env(safe-area-inset-left,0px));background:#1f1a12;border-bottom:1px solid var(--gold-lo);color:var(--gold-hi)}
+.today span{flex:1 1 180px;min-width:0}
+.today .btn{min-height:36px}
+
+.xgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stops{display:flex;flex-direction:column;gap:8px}
+.stop{display:grid;grid-template-columns:minmax(0,1fr) 5.2rem 44px;gap:8px}
+.stop button{min-height:46px;padding:0}
+
+dialog.xd{padding:0;display:none;flex-direction:column;max-height:92%;height:auto}
+dialog.xd[open]{display:flex}
+.xd-head{display:flex;align-items:center;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+.xd-head h2{flex:1;min-width:0;margin:0}
+.xd-body{padding:16px 18px 20px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+.xd-body p{margin:0}
+.xd .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.xd .row > .grow{flex:1 1 160px;min-width:0}
+.xd .muted{color:var(--muted);font-size:.9rem}
+.xd .err{color:var(--danger)}
+.xd select{width:auto;max-width:100%}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;background:#100d09}
+.card .who{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.card .who b{font-weight:500;color:var(--gold-hi)}
+.card .body{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}
+.card img.pic{max-height:46vh;border-radius:6px;margin:0;align-self:flex-start}
+.card audio{width:100%}
+.card .linkish{align-self:flex-start;min-height:32px;padding:2px 0}
+.cmt{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.cmt p{color:var(--text);overflow-wrap:anywhere}
+.cmt p b{font-weight:500;color:var(--gold)}
+.rec-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.rec-list button{text-align:start;min-height:74px;flex-direction:column;align-items:flex-start;gap:2px}
+.rec-list small{color:var(--muted)}
+.bigline{font:600 1.5rem/1.3 var(--serif);color:var(--gold-hi);text-wrap:balance}
+html[lang=ar] .bigline{font-family:"Amiri",var(--serif)}
+.pathline{color:var(--muted);overflow-wrap:anywhere}
+.recdot{width:12px;height:12px;border-radius:50%;background:var(--danger);flex:none;animation:recblink 1s steps(2,start) infinite}
+@keyframes recblink{50%{opacity:.25}}
+#jr-cv{display:block;width:100%;border:1px solid var(--line);border-radius:6px;background:#07090f}
+#card-img{max-height:60vh;margin:0 auto;display:block;border-radius:6px}
+.log{display:flex;flex-direction:column}
+.log p{padding:9px 0;border-bottom:1px solid var(--line);color:var(--text);overflow-wrap:anywhere}
+.log small{display:block;color:var(--muted)}
+
+.show{position:fixed;inset:0;z-index:60;background:#000;display:grid;place-items:center;overflow:hidden;cursor:pointer}
+.show-slide{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.2vh;padding:5vh 5vw 13vh;box-sizing:border-box;
+  opacity:0;transition:opacity 1.2s ease}
+.show-slide.on{opacity:1}
+.show-frame{flex:none;display:grid;place-items:center;width:100%}
+.show-frame img,.show-frame canvas{max-width:90vw;max-height:60vh;border:3px solid var(--gold);box-shadow:0 0 60px rgba(217,178,95,.25);object-fit:contain;animation:drift 9s ease-out both}
+.show-frame .mono{width:min(44vh,60vw);aspect-ratio:150/172;display:grid;place-items:center;border:3px solid var(--gold);background:#1c1916;
+  font:700 18vh "Cinzel","Amiri",serif;color:var(--gold-hi)}
+@keyframes drift{from{transform:scale(1)}to{transform:scale(1.06)}}
+.show h3{margin:0;font:700 clamp(1.6rem,5vh,3.4rem)/1.15 "Cinzel","Amiri",serif;color:var(--gold-hi);text-align:center;text-wrap:balance}
+.show p{margin:0;font:500 clamp(1.1rem,3vh,2rem)/1.3 var(--serif);color:#e9dcbc;text-align:center}
+html[lang=ar] .show p{font-family:"Amiri",var(--serif)}
+.show-bar{position:absolute;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom,0px));display:flex;justify-content:center;gap:10px;z-index:2;opacity:.85}
+@media (prefers-reduced-motion:reduce){.show-frame img,.show-frame canvas{animation:none}.show-slide{transition:none}.recdot{animation:none}}
+
+.member .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:none;max-width:60%}
+.member .acts .btn{min-height:38px;padding:4px 10px}
+.btn .badge{margin-inline-start:8px}
+#ad-code-note:empty{display:none}
+#ad-code-note.err{color:var(--danger)}
+#ad-code,#g-code{text-transform:uppercase}
+
+/* ---- easier to read and tap ---- */
+body{font-size:18px}
+.status{font-size:1rem}
+.tool,.zoom button{min-height:48px;font-size:1rem}
+.zoom button{min-width:52px;font-size:1.25rem}
+#zfit{font-size:1rem}
+.btn{min-height:48px}
+.rowb{min-height:54px}
+.field input,.field select,.field textarea,.xd input,.xd select,.xd textarea{font-size:1.05rem;min-height:48px}
+.tip{font-size:.95rem}
+#undo:disabled,#add-rel:disabled,#save{display:none}
+
+/* ---- the profile page ---- */
+.pv-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding-top:4px}
+.pv-photo{width:min(62%,220px);aspect-ratio:150/172;border:3px solid var(--gold);box-shadow:0 0 0 1px #000,0 0 28px rgba(217,178,95,.22);background:#1c1916;overflow:hidden;display:grid;place-items:center;margin-bottom:10px}
+.pv-photo img{width:100%;height:100%;object-fit:cover;margin:0;display:block}
+.pv-mono{font:700 4.4rem/1 "Cinzel","Amiri",serif;color:var(--gold-hi)}
+.pv-name{margin:0;font:700 1.75rem/1.2 "Cinzel","Amiri",serif;color:var(--gold-hi);text-wrap:balance}
+html[lang=ar] .pv-name{font-family:"Amiri",serif;font-size:2rem}
+.pv-other{margin:0;font:500 1.25rem/1.3 var(--serif);color:var(--text)}
+.pv-nick{margin:0;font:italic 500 1.1rem/1.3 var(--serif);color:var(--muted)}
+.pv-rel{margin:4px 0 0;font-size:1.1rem;color:var(--gold)}
+.pv-facts{display:flex;flex-direction:column;border-top:1px solid var(--line);margin-top:6px}
+.pv-row{display:grid;grid-template-columns:minmax(7.5rem,38%) 1fr;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);align-items:baseline}
+.pv-lab{color:var(--muted);font-size:.95rem}
+.pv-val{font-size:1.08rem;color:var(--text);overflow-wrap:anywhere}
+.pv-link{all:unset;cursor:pointer;color:var(--gold-hi);text-decoration:underline;text-underline-offset:3px;min-height:32px;display:inline}
+.pv-link:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.pv-acts{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.pv-btn{width:100%;min-height:54px;font-size:1.08rem}
+.help-steps{margin:0;padding-inline-start:1.4rem;display:flex;flex-direction:column;gap:14px;font-size:1.1rem;line-height:1.5}
+.help-steps b{color:var(--gold-hi);font-weight:500}
+@media (max-width:420px){.tools{gap:6px}.tool{padding:0 11px}}
+/* on phones the toolbar stays to two rows: adding an uncle or aunt moves into More */
+#x-addrel{display:none}
+@media (max-width:760px){#add-rel{display:none}#x-addrel:not([hidden]){display:flex}}
+
+/* ---- the painting style for the page: black stone, gold leaf, italic serif headings ---- */
+body{background:#060504 url(art/paper.webp) repeat;background-size:900px}
+.bar{background:rgba(8,7,6,.9);border-bottom:1px solid rgba(217,178,95,.4)}
+.panel,dialog,.gate-card{background:#0b0a08 url(art/paper.webp) repeat;background-size:900px}
+.tool,.zoom button,.btn,.rowb{background:rgba(16,14,11,.9);border-color:rgba(217,178,95,.32)}
+.tool:hover,.zoom button:hover,.btn:hover,.rowb:hover{border-color:var(--gold)}
+/* every main button is deep blue with gold writing, like the family buttons on top */
+.tool.gilt,.btn.gilt,label.btn.gilt,a.btn.gilt{background:linear-gradient(#1d2856,#121a3c);border-color:rgba(217,178,95,.8);color:var(--gold-hi);font-weight:500;text-shadow:none}
+.tool.gilt:hover,.btn.gilt:hover,label.btn.gilt:hover,a.btn.gilt:hover{background:linear-gradient(#26346e,#182250);border-color:var(--gold-hi);filter:none}
+.tool.gilt:disabled,.btn.gilt:disabled{opacity:.55}
+#p-title,.xd-head h2,.gate-card h1,dialog h2,.panel h3{font-family:"Cormorant Garamond",var(--serif);font-style:italic;font-weight:600;color:var(--gold-hi);letter-spacing:.01em}
+#p-title{font-size:1.7rem}
+html[lang=ar] #p-title,html[lang=ar] .xd-head h2,html[lang=ar] .gate-card h1,html[lang=ar] dialog h2{font-family:"Amiri",serif;font-style:normal}
+.pv-photo{border:0;padding:6px;background:#c99a45 url(art/gold.webp) center/256px;box-shadow:0 0 0 1px #000,0 10px 34px rgba(0,0,0,.7)}
+@supports ((-webkit-background-clip:text) or (background-clip:text)){
+  .pv-name{background:#d9b25f url(art/gold.webp) center/256px;-webkit-background-clip:text;background-clip:text;color:transparent}
+}
+/* the painted zodiac figures */
+.zfig{display:inline-block;object-fit:contain;margin:0;flex:none}
+.pv-z{display:flex;align-items:center;gap:12px}
+.pv-zimg{height:86px;width:auto;max-width:130px}
+#x-sign{display:flex;align-items:center;gap:10px}
+.x-zimg{height:58px;width:auto;max-width:90px}
+.bd-z{height:42px;width:54px;margin-inline-end:10px}
+.show-z{height:13vh;width:auto;margin-top:.6vh}
+
+.panel .pv-name{font:700 1.85rem/1.2 "Cinzel","Amiri",serif;font-style:normal}
+html[lang=ar] .panel .pv-name{font:700 2.1rem/1.3 "Amiri",serif}
+.pv-photo img,.pv-mono{background:#15120f}
+.pv-mono{width:100%;height:100%;display:grid;place-items:center}
+.pv-zrow{align-items:center}
+.show-frame img,.show-frame canvas{max-height:50vh}
+.show-z{height:10vh}
+/* upcoming birthdays: figure, then name with the date beneath, then the Card button */
+#bday-list li{gap:8px;align-items:stretch}
+#bday-list li .rowb{flex:1 1 auto;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:center;text-align:start}
+#bday-list li .rowb .bd-z{grid-row:1 / span 2;margin:0}
+#bday-list li .rowb .main{grid-column:-2;min-width:0}
+#bday-list li .rowb small{grid-column:-2;text-align:start}
+#bday-list li .x-card{flex:none}
+
+/* a suggested profile picture next to the one in the frame now */
+.ph-compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
+.ph-compare figure{margin:0;text-align:center}
+.ph-compare .pic,.card .ph-compare img.pic{display:block;width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;max-height:none;margin:0;align-self:auto}
+.ph-compare .pic.none{display:flex;align-items:center;justify-content:center;border:1px dashed currentColor;opacity:.6;font-size:15px}
+.ph-compare figcaption{margin-top:6px;font-size:15px;opacity:.8}
+.pv-memory{margin:4px 0 0;font-size:1.05rem;font-style:italic;opacity:.85}
+/* someone who has passed away: a black satin band, edged in gold, across the top corner of their photo */
+.pv-photo.pv-mourn{position:relative}
+.pv-band{position:absolute;top:0;right:0;width:44%;height:44%;pointer-events:none;
+  background:linear-gradient(45deg,transparent 50%,#c99a45 50%,#e8c877 51.2%,#c99a45 52.4%,#040404 52.4%,#2a2a2a 58.5%,#3c3c3c 60%,#141414 63%,#030303 66%,#c99a45 66%,#e8c877 67.2%,#c99a45 68.4%,transparent 68.4%);
+  filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
+[dir=rtl] .pv-band{right:0;left:auto}
+
+/* edit mode: the toolbar button glows, and frames show they can be tapped to add family */
+.quick-on .hit:hover,.quick-on .hit:focus-visible{outline:2px dashed rgba(232,200,119,.9);outline-offset:3px;border-radius:6px}
+.quick-acts{display:grid;grid-template-columns:1fr;gap:10px;margin-top:4px}
+@media (min-width:520px){.quick-acts{grid-template-columns:1fr 1fr}}
+
+/* edit mode: small gold buttons that open right above the person you tapped */
+.qpop{position:fixed;z-index:60;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:max-content;max-width:min(92vw,330px);padding:8px;border-radius:16px;
+  background:rgba(14,11,8,.95);border:1px solid rgba(217,178,95,.75);box-shadow:0 12px 32px rgba(0,0,0,.65),0 0 0 1px #000,inset 0 1px 0 rgba(255,236,190,.08);animation:qpin .14s ease-out}
+.qpop[hidden]{display:none}
+.qpop::after{content:'';position:absolute;left:var(--ax,50%);bottom:-7px;width:12px;height:12px;margin-left:-6px;background:rgb(14,11,8);
+  border-right:1px solid rgba(217,178,95,.75);border-bottom:1px solid rgba(217,178,95,.75);transform:rotate(45deg)}
+.qpop.below::after{bottom:auto;top:-7px;transform:rotate(225deg)}
+.qchip{font:500 15px/1.1 var(--ui);min-height:36px;padding:8px 13px;border-radius:999px;border:1px solid rgba(217,178,95,.5);background:#191510;color:#f3e6c4;cursor:pointer;white-space:nowrap}
+.qchip.add::before{content:'+';color:#e8c877;font-weight:700;margin-inline-end:6px}
+.qchip.edit{border-style:dashed}
+.qchip:hover,.qchip:focus-visible{background:#c99a45 url(art/gold.webp) center/180px;color:#1a1408;border-color:#f0d58c;outline:none}
+.qchip:hover::before,.qchip:focus-visible::before{color:#1a1408}
+@keyframes qpin{from{opacity:0;transform:translateY(4px) scale(.97)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.qpop{animation:none}}
+
+/* ---------- section headings inside the extra pages ---------- */
+.x-h{font:600 1.25rem/1.2 var(--serif);color:var(--gold,#d9b25f);margin:18px 0 8px}
+
+/* ---------- family events ---------- */
+.ev-top{display:flex;gap:14px;align-items:flex-start}
+.ev-day{flex:0 0 auto;width:62px;padding:6px 0 7px;text-align:center;border:1px solid rgba(217,178,95,.7);border-radius:10px;background:linear-gradient(#1c1712,#0f0c09)}
+.ev-day b{display:block;font:700 1.7rem/1 var(--serif);color:#e8c877}
+.ev-day span{display:block;font-size:.85rem;letter-spacing:.04em;color:#f3e6c4;margin-top:3px}
+.ev-main{min-width:0;flex:1}
+.ev-title{font:600 1.25rem/1.25 var(--serif);margin:2px 0 4px;color:#f3e6c4}
+.ev-who{margin:8px 0 0}
+.ev-rsvp{margin-top:10px}
+.ev-rsvp .btn{flex:1;min-width:0}
+.ev-foot{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin-top:10px;font-size:.92rem}
+.fev.past{opacity:.72}
+
+/* ---------- on this day ---------- */
+.otd-date{font:600 1.35rem/1.2 var(--serif);color:#e8c877;margin:0 0 12px}
+.otd-when{margin:14px 0 6px;font-weight:600;color:#f3e6c4}
+.otd-row{display:flex;gap:12px;align-items:flex-start}
+.otd-face{flex:0 0 auto;width:58px;height:66px;object-fit:cover;border:2px solid #c99a45;border-radius:4px;margin:0}
+.otd-main{min-width:0;flex:1}
+.otd-year{display:inline-block;font-size:.85rem;padding:3px 10px;border-radius:999px;border:1px solid rgba(217,178,95,.6);color:#e8c877;margin-bottom:6px}
+.otd-died .otd-face{filter:grayscale(.35)}
+
+/* ---------- where we come from ---------- */
+.her-lead{font:italic 500 1.1rem/1.4 var(--serif);color:#e8c877;margin:0 0 10px}
+.her-intro{font:500 1.15rem/1.55 var(--serif);white-space:pre-wrap;margin:0 0 12px}
+.her-name h3{margin:0 0 6px;font:600 1.1rem var(--serif);color:#e8c877}
+.her-places{list-style:none;margin:0;padding:0 0 0 18px;border-inline-start:2px solid rgba(217,178,95,.55)}
+[dir=rtl] .her-places{padding:0 18px 0 0}
+.her-place{position:relative}
+.her-place::before{content:'';position:absolute;inset-inline-start:-27px;top:18px;width:14px;height:14px;border-radius:50%;background:#c99a45 url(art/gold.webp) center/80px;box-shadow:0 0 0 3px #0f0c09}
+.her-place h4{font:600 1.2rem/1.2 var(--serif);margin:6px 0 2px;color:#f3e6c4}
+.her-years{margin:0 0 6px;color:#e8c877;font-size:.95rem}
+.her-place .pic{width:100%;max-height:300px;object-fit:cover;border:3px solid #c99a45;border-radius:4px}
+.her-born{display:grid;gap:6px}
+.her-born-row{display:grid;grid-template-columns:minmax(90px,30%) 1fr;gap:10px;padding:8px 10px;border-bottom:1px solid rgba(217,178,95,.25)}
+.her-born-row b{color:#e8c877;font-weight:600}
+.her-edit textarea{min-height:90px}
+
+/* ---------- who is this? ---------- */
+.qz-count{margin:0 0 8px;color:#e8c877;font-weight:600}
+.qz-photo{width:min(240px,70%);aspect-ratio:150/172;margin:4px auto 10px;padding:6px;background:#c99a45 url(art/gold.webp) center/256px;box-shadow:0 0 0 1px #000,0 10px 30px rgba(0,0,0,.6)}
+.qz-photo img{width:100%;height:100%;object-fit:cover;display:block;margin:0;background:#15120f}
+.qz-q{font:600 1.5rem/1.25 var(--serif);text-align:center;margin:6px 0 12px;color:#f3e6c4}
+.qz-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.qz-opt{min-height:56px;font-size:1.1rem;white-space:normal;line-height:1.2}
+.qz-opt.right{background:#2f5d36;border-color:#8fd39a;color:#fff;opacity:1}
+.qz-opt.wrong{background:#6a2626;border-color:#e08a8a;color:#fff;opacity:1}
+.qz-opt.dim{opacity:.45}
+.qz-say{text-align:center;font:600 1.3rem var(--serif);margin:14px 0 6px}
+.qz-say.yes{color:#9fe0a8}.qz-say.no{color:#f0b3b3}
+.qz-end{text-align:center;padding:10px 0}
+.qz-stars{font-size:3rem;letter-spacing:.15em;color:#e8c877;margin:0}
+.qz-score{font:600 1.5rem var(--serif);margin:6px 0}
+.ev-rsvp .btn{border-radius:999px;border-color:rgba(217,178,95,.55)}
+
+/* ---------- cleaner windows: a tall phone-shaped card (about 9 by 16), plain deep black with a fine gold edge ---------- */
+.panel,dialog,.gate-card{background:linear-gradient(180deg,#17130e 0%,#0d0b08 100%);background-size:auto}
+dialog{border:1px solid rgba(217,178,95,.55);border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,236,190,.06)}
+dialog.wide{width:min(94vw,470px)}
+dialog.xd{width:min(94vw,470px);height:min(90vh,calc(min(94vw,470px) * 16 / 9));max-height:90vh}
+dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.xd-head{padding:18px 20px 14px;border-bottom:1px solid rgba(217,178,95,.22)}
+.xd-body{padding:16px 20px 24px;flex:1;min-height:0}
+.xd .card,.panel .card{background:rgba(255,255,255,.025);border:1px solid rgba(217,178,95,.2);border-radius:14px}
+.panel{border-inline-start:1px solid rgba(217,178,95,.35)}
+
+/* ---------- journeys map: a key of whose line is whose ---------- */
+.jr-key{display:flex;flex-wrap:wrap;gap:6px}
+.jr-chip{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid rgba(217,178,95,.35);background:#16120d;color:#f3e6c4;cursor:pointer;font:inherit;font-size:.92rem}
+.jr-chip.on{border-color:#f0d58c;background:#2a2116}
+.jr-dot{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none;box-shadow:0 0 0 2px rgba(0,0,0,.5)}
+.jr-name{display:flex;align-items:center;gap:8px;font:600 1.15rem var(--serif);color:#f3e6c4}
+#jr-cv{width:100%;display:block;border-radius:12px;cursor:pointer}
+
+/* the tree can be dragged with the mouse */
+@media (hover:hover) and (pointer:fine){.viewport{cursor:grab}.viewport.panning,.viewport.panning .hit{cursor:grabbing}.viewport.panning{user-select:none}}
+
+/* each person's profile pictures: tap one to put it in the frame */
+.picks-box{margin:4px 0 14px}
+.picks-box .lab{margin:0 0 6px;font-size:.92rem;color:var(--muted)}
+.picks{display:flex;gap:8px;overflow-x:auto;padding:3px 2px 6px;scrollbar-width:thin}
+.pick{position:relative;flex:0 0 64px;height:80px}
+.pick-use{display:block;width:100%;height:100%;padding:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#0b0906;cursor:pointer}
+.pick-use img{width:100%;height:100%;object-fit:cover;display:block}
+.pick-use:hover{border-color:var(--gold-lo)}
+.pick.on .pick-use{border:2px solid var(--gold);box-shadow:0 0 0 2px rgba(217,178,95,.25);cursor:default}
+.pick-x{position:absolute;top:3px;inset-inline-end:3px;width:24px;height:24px;padding:0;border-radius:50%;border:1px solid var(--gold-lo);background:rgba(8,6,4,.82);color:var(--gold-hi);font:600 16px/1 var(--ui);cursor:pointer;display:grid;place-items:center}
+.pick-x.sure{background:#7d2218;border-color:var(--danger);color:#fff}
+.picks-box .tip{margin:2px 0 0}
+/* a pair of families: the name above, the couple in the middle below it */
+.rowb.pairb{flex-direction:column;align-items:flex-start;gap:2px;text-align:start}
+.rowb.pairb small{text-align:start}
+
+/* the buttons that move between views of the family: clean deep blue with gold lettering, no gold leaf */
+.tool.lead{background:linear-gradient(#1d2856,#121a3c);border-color:rgba(217,178,95,.8);color:var(--gold-hi);font-weight:500;letter-spacing:.01em}
+.tool.lead:hover{background:linear-gradient(#26346e,#182250);border-color:var(--gold-hi)}
+/* the main action on a profile matches the family buttons on top: deep blue with gold */
+.btn.lead{background:linear-gradient(#1d2856,#121a3c);border-color:rgba(217,178,95,.8);color:var(--gold-hi);font-weight:500;text-shadow:none}
+.btn.lead:hover{background:linear-gradient(#26346e,#182250);border-color:var(--gold-hi)}
+
+/* the profile picture: a clean black frame with two fine gold lines, the same on all four sides */
+.pv-photo,.pv-photo.pv-mourn{position:relative;display:block;padding:0;border:3px solid #d9b25f;border-image:linear-gradient(140deg,#f6e2a6,#b98a35 36%,#f0d58a 62%,#8a6524) 1;
+  background:#050403;box-shadow:0 0 0 1px #000,0 12px 34px rgba(0,0,0,.7);overflow:hidden}
+.pv-photo img,.pv-photo .pv-mono{position:absolute;top:8px;left:8px;width:calc(100% - 16px);height:calc(100% - 16px);outline:1px solid rgba(217,178,95,.85)}
+
+/* phones: the buttons in one row that slides sideways, so the tree gets the screen */
+@media (max-width:600px){
+  .bar{flex-wrap:nowrap;flex-direction:column;align-items:stretch;gap:6px;padding-block:8px}
+  .bar .status{flex:none;font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;padding-bottom:2px}
+  .tools::-webkit-scrollbar{display:none}
+  .tools>*{flex:none}
+  .tool,.zoom button{min-height:40px;white-space:nowrap}
+}
+
+/* renaming the families: each tree with its English and Arabic name */
+.tree-names{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.tn-row{display:grid;grid-template-columns:1fr 1fr auto;gap:6px 8px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:8px}
+.tn-row .tn-now{grid-column:1/-1;margin:0;font-size:.9rem;color:var(--muted)}
+.tn-row input{min-width:0;min-height:42px}
+@media (max-width:480px){.tn-row{grid-template-columns:1fr}.tn-row .btn{width:100%}}
+.btn[aria-pressed="true"]{box-shadow:0 0 0 2px var(--gold) inset}

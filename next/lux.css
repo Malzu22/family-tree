@@ -1,0 +1,63 @@
+/* The richer look: the same dark stone and gold, with real 3D gold and blue enamel (art/frame*.webp, art/star.webp...,
+   modelled and lit in Blender), moving light over the tree, and an opening film made in Remotion. */
+.viewport{display:flex}
+.stage{flex:none;margin:auto;box-shadow:0 0 0 1px #3a2a12,0 24px 90px #000}
+
+/* ---------- the opening film ---------- */
+#film{position:fixed;inset:0;z-index:200;background:#050406;display:grid;place-items:center;transition:opacity 1s ease,visibility 1s;overflow:hidden}
+.film-wait body::before{content:"";position:fixed;inset:0;z-index:199;background:#050406}
+#film video{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s}
+#film.on video{opacity:1}
+#film.out{opacity:0;visibility:hidden;pointer-events:none}
+#film button{position:absolute;inset-inline-end:max(18px,env(safe-area-inset-right,0px));bottom:max(22px,env(safe-area-inset-bottom,0px));min-height:44px;padding:0 20px;border-radius:999px;border:1px solid rgba(240,213,140,.5);background:rgba(10,8,5,.6);color:#f6e2a6;cursor:pointer;font:500 1rem var(--ui);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#film button:hover{border-color:#f6e2a6;background:rgba(30,22,10,.8)}
+
+/* ---------- light moving over the tree ---------- */
+.lux-layer{position:absolute;pointer-events:none;z-index:3;mix-blend-mode:screen}
+.lux-reveal{position:absolute;pointer-events:none;z-index:4}
+
+/* ---------- toolbar: dark stone plaques with a gold edge, the main one in blue enamel ---------- */
+.bar{background:linear-gradient(180deg,#1a140c,#0c0906);border-bottom:0;box-shadow:0 1px 0 #6d4a1a,0 2px 0 #1b1005,0 3px 0 #d9b25f66,0 14px 34px rgba(0,0,0,.7);position:relative;z-index:6}
+.tool,.zoom button,.btn{background:linear-gradient(180deg,#2a2114,#15100a 55%,#0f0b07);border:1px solid #6b4c1f;box-shadow:inset 0 1px 0 rgba(255,232,178,.2),inset 0 -1px 0 rgba(0,0,0,.6),0 2px 6px rgba(0,0,0,.55);transition:border-color .16s,box-shadow .16s,color .16s,filter .16s}
+.tool:hover,.zoom button:hover,.btn:hover{border-color:#e2bd6b;color:#ffeec2;box-shadow:inset 0 1px 0 rgba(255,232,178,.34),inset 0 -1px 0 rgba(0,0,0,.6),0 0 18px rgba(226,170,80,.28)}
+.tool:active,.zoom button:active,.btn:active{filter:brightness(.88)}
+.tool.lead,.tool.gilt,.btn.gilt,.btn.lead,label.btn.gilt,a.btn.gilt{background:radial-gradient(120% 90% at 30% 0,rgba(140,180,255,.42),transparent 55%),linear-gradient(180deg,#1c489f,#0d2a70 58%,#081a4a);border:1px solid #e2bd6b;color:#ffedbd;text-shadow:0 1px 2px rgba(0,0,0,.6);box-shadow:inset 0 0 0 1px rgba(5,12,34,.75),inset 0 1px 0 1px rgba(190,214,255,.35),0 2px 10px rgba(0,0,0,.6)}
+.tool.lead:hover,.tool.gilt:hover,.btn.gilt:hover,.btn.lead:hover,label.btn.gilt:hover,a.btn.gilt:hover{background:radial-gradient(120% 90% at 30% 0,rgba(170,204,255,.55),transparent 55%),linear-gradient(180deg,#2557bd,#113487 58%,#0a2160);border-color:#ffe3a0;box-shadow:inset 0 0 0 1px rgba(5,12,34,.75),inset 0 1px 0 1px rgba(210,228,255,.45),0 0 22px rgba(70,120,240,.4)}
+.btn.danger{background:linear-gradient(180deg,#2b120d,#170906);border-color:#7c3427}
+
+/* ---------- panel, windows, sign-in ---------- */
+.panel{background:linear-gradient(180deg,rgba(28,21,12,.88),rgba(12,9,6,.94)),url(art/stone.webp?v=60) center/1200px;border-inline-start:0;box-shadow:inset 1px 0 0 #d9b25f66,inset 2px 0 0 #1b1005,inset 3px 0 0 #6d4a1a,-16px 0 44px rgba(0,0,0,.6);scrollbar-width:thin;scrollbar-color:#6b4c1f transparent}
+[dir=rtl] .panel{border-right:0;box-shadow:inset -1px 0 0 #d9b25f66,inset -2px 0 0 #1b1005,inset -3px 0 0 #6d4a1a,16px 0 44px rgba(0,0,0,.6)}
+dialog,.gate-card{background:linear-gradient(180deg,rgba(32,24,13,.9),rgba(12,9,6,.95)),url(art/stone.webp?v=60) center/1200px;border:1px solid #b98a35;box-shadow:inset 0 0 0 3px #0c0906,inset 0 0 0 4px rgba(217,178,95,.42),0 30px 90px #000,0 0 60px rgba(200,130,40,.14)}
+.panel h3,#p-title,.xd-head h2,dialog h2{background:linear-gradient(180deg,#fff0c4,#e0b35a 55%,#a8701f);-webkit-background-clip:text;background-clip:text;color:transparent}
+.rowb{background:linear-gradient(180deg,rgba(44,34,19,.72),rgba(20,15,9,.8));border:1px solid rgba(150,108,46,.5);box-shadow:inset 0 1px 0 rgba(255,232,178,.1);transition:border-color .16s,box-shadow .16s,transform .16s}
+.rowb:hover{border-color:#e2bd6b;box-shadow:inset 3px 0 0 #2a5cc4,inset 0 1px 0 rgba(255,232,178,.18),0 0 16px rgba(226,170,80,.16)}
+[dir=rtl] .rowb:hover{box-shadow:inset -3px 0 0 #2a5cc4,inset 0 1px 0 rgba(255,232,178,.18),0 0 16px rgba(226,170,80,.16)}
+.gate{background:#050406 url(art/gate-wide.webp?v=60) center/cover}
+@media (max-aspect-ratio:1/1){.gate{background-image:url(art/gate-tall.webp?v=60)}}
+.gate-card{backdrop-filter:blur(3px);padding-top:74px;position:relative;margin-top:46px}
+.gate-card::before{content:"";position:absolute;left:50%;top:-52px;width:112px;height:112px;margin-left:-56px;background:url(art/star.webp?v=60) center/contain no-repeat;filter:drop-shadow(0 10px 18px rgba(0,0,0,.8))}
+.gate-card h1{font:700 1.75rem/1.2 "Cinzel","Amiri",serif!important;font-style:normal!important;background:linear-gradient(180deg,#fff0c4,#e0b35a 55%,#a8701f);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* ---------- the profile picture in the same 3D frame, with light passing over it as it opens ---------- */
+.pv-photo,.pv-photo.pv-mourn{position:relative;display:block;width:min(56%,196px);aspect-ratio:150/172;margin:34px auto 26px;padding:0;border:0;overflow:visible;background:none;box-shadow:0 22px 44px rgba(0,0,0,.75)}
+.pv-photo img,.pv-photo .pv-mono{position:absolute;top:5%;left:5.6%;width:88.8%;height:90%;outline:0}
+.pv-photo .pv-mono{background:radial-gradient(120% 100% at 34% 20%,#1f4aa8,#0e2a6e 55%,#050f2e);display:grid;place-items:center;color:#f0d08a}
+.pv-photo::after{content:"";position:absolute;left:-16.667%;top:-17.44%;width:133.333%;height:134.884%;background:url(art/frame.webp?v=60) center/100% 100%;pointer-events:none;z-index:2}
+.pv-photo::before{content:"";position:absolute;left:-16.667%;top:-17.44%;width:133.333%;height:134.884%;z-index:3;pointer-events:none;-webkit-mask:url(art/frame.webp?v=60) center/100% 100%;mask:url(art/frame.webp?v=60) center/100% 100%;background:linear-gradient(115deg,transparent 42%,rgba(255,244,210,.95) 50%,transparent 58%) no-repeat;background-size:300% 100%;background-position:150% 0;animation:lux-glint 1.5s .25s ease-out 1 both;mix-blend-mode:plus-lighter}
+@keyframes lux-glint{from{background-position:120% 0}to{background-position:-30% 0}}
+.pv-photo.pv-mourn .pv-band{z-index:1}
+.panel .pv-name{background:linear-gradient(180deg,#fff3cf,#e6bb63 52%,#a8701f);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* ---------- slideshow: any photo inside the gold frame ---------- */
+.show{background:radial-gradient(ellipse at 50% 38%,rgba(120,76,24,.34),transparent 62%),#050406 url(art/stone.webp?v=60) center/1500px}
+.show-frame img,.show-frame canvas{border:clamp(16px,3.6vmin,34px) solid transparent;border-image:url(art/frame9.webp?v=60) 57 stretch;background:#0b0805;background-clip:padding-box;box-shadow:0 26px 70px #000,0 0 90px rgba(220,140,50,.22);box-sizing:border-box}
+.show-frame .mono{border:clamp(16px,3.6vmin,34px) solid transparent;border-image:url(art/frame9.webp?v=60) 57 stretch;background:radial-gradient(120% 100% at 34% 20%,#1f4aa8,#0e2a6e 55%,#050f2e) padding-box;box-sizing:border-box}
+
+/* ---------- on the tree ---------- */
+.hit:hover{background:none;box-shadow:0 0 34px 4px rgba(255,190,90,.2)}
+.hit.on{box-shadow:0 0 0 2px rgba(255,222,150,.9),0 0 44px 8px rgba(255,180,70,.36)}
+.addp,.lockb{background:radial-gradient(circle at 34% 26%,#ffeebb,#d9a444 46%,#8a5a18);border:1px solid #4a2e0a;box-shadow:inset 0 1px 1px rgba(255,255,255,.6),0 2px 8px rgba(0,0,0,.75)}
+.lockb{background:radial-gradient(circle at 34% 26%,#3566cf,#12327f 55%,#081a4a);border-color:#e2bd6b;color:#ffe9b8}
+.youb{background:radial-gradient(120% 120% at 30% 0,#4676dd,#12327f 60%,#081a4a);color:#ffedbd;border:1px solid #e2bd6b;padding:2px 11px}
+@media (prefers-reduced-motion:reduce){.pv-photo::before{animation:none;display:none}}
