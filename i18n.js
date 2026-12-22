@@ -97,7 +97,7 @@ const D = {
   'Births and weddings appear here on their own once their dates are filled in. Add any other moment below.': 'تظهر الولادات والزيجات هنا تلقائيًا عند تعبئة تواريخها. أضف أي حدث آخر في الأسفل.',
   'Add a moment': 'إضافة حدث', 'When': 'متى', 'What happened': 'ماذا حدث', 'Add moment': 'إضافة الحدث', 'Nothing on the timeline yet.': 'لا يوجد شيء في تاريخ العائلة بعد.',
   'Give the moment a month or year, and a few words.': 'اكتب شهر أو سنة الحدث وبضع كلمات عنه.', 'Moment added': 'أُضيف الحدث', 'In use': 'مستخدم',
-  'Night and gold': 'ليلي وذهبي', 'Dark stone with the gold ring': 'حجر داكن مع الحلقة الذهبية', 'Midnight blue and gold': 'أزرق ليلي وذهبي', 'Emerald and gold': 'زمرّدي وذهبي', 'Burgundy and gold': 'خمري وذهبي', 'Black and silver': 'أسود وفضّي',
+  'Black and gold': 'أسود وذهبي', 'Midnight blue and gold': 'أزرق ليلي وذهبي', 'Emerald and gold': 'زمرّدي وذهبي', 'Burgundy and gold': 'خمري وذهبي', 'Black and silver': 'أسود وفضّي',
   'Where everyone lives': 'أين يسكن الجميع', 'Loading the map…': 'جارٍ تحميل الخريطة…', 'The map could not be loaded. Close this and try again.': 'تعذّر تحميل الخريطة. أغلق وحاول مرة أخرى.',
   'Nobody has a city yet. Open a person and fill in “Lives in” to place them here.': 'لا توجد مدينة لأي شخص بعد. افتح شخصًا واملأ «يقيم في» ليظهر هنا.',
   'Making the picture…': 'جارٍ إنشاء الصورة…', 'The picture could not be made. Try again.': 'تعذّر إنشاء الصورة. حاول مرة أخرى.',

@@ -5,26 +5,22 @@ const $ = id => document.getElementById(id);
 const LNG = window.FTLang, KIN = window.FTKin;
 const SG = 34, CG = 30, VG = 104, PADX = 70, PADT = 54, PADB = 86, TITLE_H = 134;
 const CARD = { w: 150, h: 172 }, FEAT = { w: 228, h: 262 };
-/* names and titles in Marcellus (one weight, cut after Roman inscriptions), Amiri for Arabic; small writing in Jost and Tajawal */
-const FD = '"Marcellus","Amiri","Palatino Linotype",Georgia,serif';
-const FS = FD;
-const FB = '"Jost","Tajawal","Avenir Next","Segoe UI",system-ui,sans-serif';
+const FD = '"Cinzel","Amiri","Trajan Pro",Georgia,serif';
+const FS = '"Cormorant Garamond","Amiri","Palatino Linotype",Palatino,Georgia,serif';
 const HINT = 'Tap a picture to see that person.';
 const LS = 'family-tree-local-v1';
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const GOLD = ['#fff3c4', '#e4be67', '#8f6722', '#f3d887', '#b08130', '#f8e7ae'], GOLD_INK = ['#fff6d0', '#ecc977', '#b98b36'];
 const GOLD_DUST = ['#ffe9a8', '#f0c460', '#d39a35', '#fff6d8', '#b8791f'];
-const warm = o => Object.assign({ metal: GOLD, ink: GOLD_INK, a: '207,174,109', halo: '245,196,96', head: '#ecdcb4', name: '#f3eee2', ghost: '#9a9cab', role: '#c3ad7c', dust: GOLD_DUST, line: '#c9a765', leaf: ['#f0d184', '#c8993f'] }, o);
-/* art: true keeps the picture behind the tree (dark stone, the great gold ring, the cracks); the others are a plain, quiet ground */
+const warm = o => Object.assign({ metal: GOLD, ink: GOLD_INK, a: '236,201,119', halo: '245,196,96', name: '#f7efdc', ghost: '#ab9c7d', role: '#d2b26c', dust: GOLD_DUST, line: '#e6c26d', leaf: ['#f0d184', '#c8993f'] }, o);
 const THEMES = {
-  onyx: warm({ title: 'Night and gold', bg: '#0b0e1a', glow: '46,66,142', plate: ['#222c56', '#151b36', '#0b0f24'], tail: '#0b1026', fold: '#03050d' }),
-  midnight: warm({ title: 'Midnight blue and gold', btn: ['#2f4ba6', '#3b5bc0'], bg: '#0a1436', glow: '54,92,190', plate: ['#24387a', '#152352', '#0c1636'], tail: '#0a0a0e', fold: '#000000' }),
-  emerald: warm({ title: 'Emerald and gold', btn: ['#1c5c45', '#247457'], bg: '#07170f', glow: '30,112,76', plate: ['#174a37', '#0e3024', '#061b14'], tail: '#082119', fold: '#020a07' }),
-  burgundy: warm({ title: 'Burgundy and gold', btn: ['#6a1f37', '#832945'], bg: '#17070d', glow: '132,34,56', plate: ['#561a2d', '#360f1c', '#1c060d'], tail: '#26080f', fold: '#0b0205' }),
-  silver: { title: 'Black and silver', btn: ['#3a4356', '#495570'], bg: '#0c0d11', glow: '84,96,120', plate: ['#2b303b', '#1a1d25', '#0b0c10'], tail: '#101217', fold: '#030304',
-    metal: ['#ffffff', '#cfd5de', '#6f7682', '#e6eaf0', '#8d95a1', '#f4f6f9'], ink: ['#ffffff', '#d5dbe4', '#8f97a3'], a: '196,204,216', halo: '190,205,230',
-    head: '#f2f4f8', name: '#f2f4f8', ghost: '#9aa0ab', role: '#b4bcc9', dust: ['#ffffff', '#d5dbe4', '#aab2bf', '#eef1f6', '#8a93a1'], line: '#b9c1cd', leaf: ['#e3e8ef', '#a2abb8'] },
-  stone: warm({ title: 'Dark stone with the gold ring', art: true, bg: '#050406', glow: '150,102,30', plate: ['#232c57', '#141a38', '#0b0f24'], tail: '#0b1026', fold: '#03050d', line: '#dcb765' })
+  onyx: warm({ title: 'Black and gold', bg: '#050406', glow: '150,102,30', plate: ['#232c57', '#141a38', '#0b0f24'], tail: '#0b1026', fold: '#03050d' }),
+  midnight: warm({ title: 'Midnight blue and gold', bg: '#050a1e', glow: '44,80,170', plate: ['#1b1b21', '#0e0e12', '#050507'], tail: '#0a0a0e', fold: '#000000' }),
+  emerald: warm({ title: 'Emerald and gold', bg: '#03120c', glow: '26,124,80', plate: ['#124634', '#0b2e22', '#061b14'], tail: '#082119', fold: '#020a07' }),
+  burgundy: warm({ title: 'Burgundy and gold', bg: '#13040a', glow: '156,38,62', plate: ['#521225', '#330b17', '#1c060d'], tail: '#26080f', fold: '#0b0205' }),
+  silver: { title: 'Black and silver', bg: '#050506', glow: '96,108,130', plate: ['#272b34', '#15181e', '#0b0c10'], tail: '#101217', fold: '#030304',
+    metal: ['#ffffff', '#cfd5de', '#6f7682', '#e6eaf0', '#8d95a1', '#f4f6f9'], ink: ['#ffffff', '#d5dbe4', '#8f97a3'], a: '214,221,232', halo: '190,205,230',
+    name: '#f2f4f8', ghost: '#9aa0ab', role: '#bfc6d2', dust: ['#ffffff', '#d5dbe4', '#aab2bf', '#eef1f6', '#8a93a1'], line: '#d5dbe4', leaf: ['#e3e8ef', '#a2abb8'] }
 };
 let T = THEMES.onyx;
 const A = alpha => 'rgba(' + T.a + ',' + alpha + ')';
@@ -423,9 +419,9 @@ function buildHits() {
   L.members.forEach(m => {
     const p = tree.people[m.id], off = m.px - m.x + 6, locked = p.adminLock || p.selfLock, mine = me && p.owner === me.uid;
     const b = mk(m.x - 6, m.y - 6, m.w + 12, m.h + 12, (canEdit(m.id) ? 'Edit ' : 'Open ') + label(p) + (locked ? ', locked' : ''), m.id);
-    if (!(photos[m.id] && photos[m.id].img) && photoOk(m.id)) badge(b, 'addp', off + m.pw - 42, m.ph - 34);
-    if (locked) badge(b, 'lockb', off + 8, m.ph - 34, LOCK_SVG);
-    if (mine) badge(b, 'youb', off + m.pw / 2, m.ph - 6, '', 'You');
+    if (!(photos[m.id] && photos[m.id].img) && photoOk(m.id)) badge(b, 'addp', off + m.pw - 44, m.ph - 38);
+    if (locked) badge(b, 'lockb', off + 14, 20, LOCK_SVG);
+    if (mine) badge(b, 'youb', off + (locked ? 52 : 14), 22, '', 'You');
   });
 }
 /* Drawing the whole family is the slow part, so it only happens when something on the picture changed:
@@ -450,22 +446,20 @@ function render() {
   stage.hidden = false;
   const t0 = performance.now();
   L = layout();
-  T = THEMES[tree.theme] || THEMES.onyx; shade();
-  L.emblems = window.FTH ? FTH.place(L, CARD.h, T.art ? ART.ring : null, !T.art) : [];
+  L.emblems = window.FTH ? FTH.place(L, CARD.h, ART.ring) : [];
   const t1 = performance.now();
-  const vw = Math.max(200, viewport.clientWidth - (innerWidth > 760 ? 64 : 20)), vh = Math.max(200, viewport.clientHeight - 32);
+  const vw = Math.max(200, viewport.clientWidth - 32), vh = Math.max(200, viewport.clientHeight - 32);
   if (zoomMode === 'fit') { const zf = Math.min(1, vw / L.W), zc = Math.min(zf, vh / L.H); zoom = Math.max(zc, Math.min(zf, .62)); }
-  /* on a phone a whole tree would be too small to read, and so is a very wide one on a computer: it opens at a readable size on the person in the middle,
+  /* on a phone a whole tree would be too small to read: it opens at a readable size on the person in the middle,
      and Fit still shows all of it */
   let lookAt = null;
-  const small = innerWidth < 620;
-  if (phoneOpen && zoomMode === 'fit' && (small ? zoom < .42 : zoom < .3)) {
-    zoomMode = 'manual'; zoom = small ? .5 : clamp(vh * .9 / L.H, .34, .62);
+  if (phoneOpen && zoomMode === 'fit' && innerWidth < 620 && zoom < .42) {
+    zoomMode = 'manual'; zoom = .5;
     const id = centerIds().find(x => L.members.some(m => m.id === x)), m = id && L.members.find(x => x.id === id), cx = starX(L);
     lookAt = { x: cx != null ? cx : L.W / 2, y: m ? m.y + m.h * .4 : L.H * .4 };
   }
   phoneOpen = false;
-  zoom = clamp(zoom, .05, MAXZ);
+  zoom = clamp(zoom, .1, MAXZ);
   stage.style.width = Math.round(L.W * zoom) + 'px'; stage.style.height = Math.round(L.H * zoom) + 'px';
   if (lookAt) { viewport.scrollLeft = Math.max(0, lookAt.x * zoom - viewport.clientWidth / 2); viewport.scrollTop = Math.max(0, lookAt.y * zoom - viewport.clientHeight * .4); }
   const [cw, ch] = baseSize(), sig = sceneSig(), same = sig === paintedSig, sameSize = cw === cv.width && ch === cv.height;
@@ -489,14 +483,6 @@ function render() {
   }
   buildHits(); const t3 = performance.now(); sharpen(); if (window.__ftPerf && !sharp.hidden) sharp.getContext('2d').getImageData(0, 0, 1, 1); const t4 = performance.now();
   if (window.__ftPerf) window.__ftPerf.push({ layout: t1 - t0, scene: same && sameSize ? 0 : t2 - t1, hits: t3 - t2, sharp: t4 - t3, px: cv.width * cv.height, painted: !(same && sameSize) });
-}
-/* the page takes the colour of the ground, so the tree has no edges */
-let shaded = '';
-function shade() {
-  if (shaded === T.bg) return; shaded = T.bg;
-  const st = document.documentElement.style, b = T.btn || ['#263a80', '#314a9c'];
-  st.setProperty('--ground', T.bg); st.setProperty('--lapis', b[0]); st.setProperty('--lapis-hi', b[1]); document.documentElement.classList.toggle('art', !!T.art);
-  const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = T.bg;
 }
 function baseSize() {
   let k = zoom * (window.devicePixelRatio || 1);
@@ -624,7 +610,7 @@ function status(msg, err, sticky) {
 function setZoom(f) {
   if (!L) return;
   const rx = (viewport.scrollLeft + viewport.clientWidth / 2) / Math.max(1, viewport.scrollWidth), ry = (viewport.scrollTop + viewport.clientHeight / 2) / Math.max(1, viewport.scrollHeight);
-  if (f) { zoomMode = 'manual'; zoom = clamp(zoom * f, .05, MAXZ); } else zoomMode = 'fit';
+  if (f) { zoomMode = 'manual'; zoom = clamp(zoom * f, .1, MAXZ); } else zoomMode = 'fit';
   render();
   viewport.scrollLeft = rx * viewport.scrollWidth - viewport.clientWidth / 2; viewport.scrollTop = ry * viewport.scrollHeight - viewport.clientHeight / 2;
 }
@@ -1048,7 +1034,7 @@ const starter = () => sanitize({ title: 'Our Family', rootId: 'pa', people: {
   pa: { role: 'Father', partner: 'pb', kids: ['pc'] }, pb: { role: 'Mother' }, pc: { role: 'You', featured: true } } });
 
 /* ---------- text measuring ---------- */
-function font(c, weight, size, fam, italic) { if (fam === FD) { weight = 400; italic = false; } c.font = (italic ? 'italic ' : '') + weight + ' ' + size + 'px ' + fam; }
+function font(c, weight, size, fam, italic) { c.font = (italic ? 'italic ' : '') + weight + ' ' + size + 'px ' + fam; }
 function wrap(c, text, maxW) {
   const lines = []; let cur = '';
   for (const w of text.split(/\s+/).filter(Boolean)) {
@@ -1087,17 +1073,17 @@ function measure(id) {
   /* in Arabic the Arabic name leads and the relation is worked out from the tree itself */
   const p = tree.people[id], AR = LNG.ar, en = p.name.trim(), arn = p.ar.trim(), name = AR ? (arn || en) : en, second = AR ? (arn ? en : '') : arn;
   const role = AR ? (kinRole(id) || LNG.t(p.role.trim())) : p.role.trim(), feat = BIG_MAIN && p.featured, maxW = feat ? 300 : CARD.w + 14;
-  const mk = (t, size, title, col) => { const fam = title ? FS : FB, f = fit(mctx, t, maxW, 400, fam, size, 11); return { lines: f.lines, size: f.size, fam, col, lh: Math.round(f.size * (!/[\u0600-\u06ff]/.test(t) ? 1.3 : 1.5)) }; };
+  const mk = (t, size, slant, col) => { const italic = slant && !/[\u0600-\u06ff]/.test(t), f = fit(mctx, t, maxW, 500, FS, size, 12, italic); return { lines: f.lines, size: f.size, italic, col, lh: Math.round(f.size * (italic || !/[\u0600-\u06ff]/.test(t) ? 1.2 : 1.45)) }; };
   const pre = [], post = [];
-  if (second && tree.busy) pre.push(mk(second, feat ? 23 : 18, true, 'name'));
+  if (second && tree.busy) pre.push(mk(second, feat ? 23 : 20, false, 'name'));
   const nk = p.nick.trim();
-  if (nk && tree.busy) pre.push(mk(/[\u0600-\u06ff]/.test(nk) ? '«' + nk + '»' : '“' + nk + '”', feat ? 18 : 14, false, 'ghost'));
-  if (name && role) post.push(mk(role, feat ? 19 : 15, false, 'role'));
-  if (p.dead) post.push(mk(memorial(p), 14, false, 'ghost'));
+  if (nk && tree.busy) pre.push(mk(/[\u0600-\u06ff]/.test(nk) ? '«' + nk + '»' : '“' + nk + '”', feat ? 18 : 16, true, 'ghost'));
+  if (name && role) post.push(mk(role, feat ? 19 : 17, true, 'role'));
+  if (p.dead) post.push(mk(memorial(p), 15, false, 'ghost'));
   if (tree.busy) {
     const b = showDate(p.born), pl = p.place.trim(), bq = dp(p.born), sign = p.pet ? null : LNG.zodiac(bq.m, bq.d);
-    if (b || pl) post.push(mk(LNG.born(b, pl, sign), 14, false, 'ghost'));
-    if (p.city.trim() && !p.dead) post.push(mk(LNG.lives(p.city.trim()), 14, false, 'ghost'));
+    if (b || pl) post.push(mk(LNG.born(b, pl, sign), 15, false, 'ghost'));
+    if (p.city.trim() && !p.dead) post.push(mk(LNG.lives(p.city.trim()), 15, false, 'ghost'));
   }
   if (feat) {
     const lines = plateLines((name || role || LNG.t('Add name')).toUpperCase());
@@ -1109,9 +1095,9 @@ function measure(id) {
     return { id, feat: true, pw: FEAT.w, ph: FEAT.h, w: Math.max(FEAT.w, plateW + 84), lines, size: s, plateW, plateH, rows,
       h: FEAT.h - 8 + plateH + 36 + rowsH(rows) };
   }
-  const ghost = !name, shown = name || role || LNG.t('Add name'), arab = /[\u0600-\u06ff]/.test(shown), f = fit(mctx, shown, maxW, 400, FS, arab ? 25 : 21, arab ? 16 : 14), lh = Math.round(f.size * (arab ? 1.2 : 1.24));
+  const ghost = !name, f = fit(mctx, name || role || LNG.t('Add name'), maxW, ghost ? 500 : 600, FS, 25, 16, ghost), lh = Math.round(f.size * 1.12);
   return { id, feat: false, pw: CARD.w, ph: CARD.h, w: maxW, lines: f.lines, size: f.size, lh, ghost, pre, post,
-    h: CARD.h + 16 + f.lines.length * lh + rowsH(pre) + 5 + rowsH(post) };
+    h: CARD.h + 14 + f.lines.length * lh + rowsH(pre) + 12 + rowsH(post) };
 }
 let kinG = null;
 function kinRole(id) {
@@ -1252,22 +1238,15 @@ function byGenerations(o) {
       const st = (fi++ % 4) * 9, band = bands[hl.g], kb = bands[kl.g];
       const xs = ks.map(m => m.cx), x0 = Math.min(...xs), x1 = Math.max(...xs), tx = (x0 + x1) / 2;
       let cx = ox, cy = Math.max(hm.y + hm.h, mate ? mate.y + mate.h : 0) + 6;
-      if (mate && Math.abs(hu.ms.indexOf(hm) - hu.ms.indexOf(mate)) === 1) cy = (hm.py + hm.ph / 2 + mate.py + mate.ph / 2) / 2;
       const pts = [[cx, cy]], go = (nx, ny) => { if (nx !== cx) { pts.push([nx, cy]); cx = nx; } if (ny !== cy) { pts.push([cx, ny]); cy = ny; } };
       go(cx, hl.bottom + 46 + st);
       band.lines.slice(hl.i + 1).forEach(ln => { go(near(gapsOf(ln), cx), cy); go(cx, ln.bottom + 46 + st); });
       go(cx, band.bottom + 70 + st);
       kb.lines.slice(0, kl.i).forEach(ln => { go(near(gapsOf(ln), tx), cy); go(cx, ln.bottom + 46 + st); });
       const barY = kl.top - 28; go(tx, cy); go(tx, barY);
-      const only = ks.length === 1 && !(P[ks[0].id].twin && ks.find(k => k.id === P[ks[0].id].twin));
-      if (only) pts.push([ks[0].cx, barY], [ks[0].cx, ks[0].y - 4]);
-      smoothLine(wire, pts, R);
+      pts.forEach((p, i) => i ? wire.lineTo(p[0], p[1]) : wire.moveTo(p[0], p[1]));
+      if (ks.length > 1) { wire.moveTo(x0, barY); wire.lineTo(x1, barY); }
       const done = new Set();
-      if (only) return;
-      /* the two at the ends hang from rounded shoulders, everyone between them straight down */
-      const end = [ks.find(m => m.cx === x0), ks.find(m => m.cx === x1)], plain = end.every(m => !(P[m.id].twin && ks.find(k => k.id === P[m.id].twin)));
-      if (plain) { smoothLine(wire, [[x0, end[0].y - 4], [x0, barY], [x1, barY], [x1, end[1].y - 4]], R); end.forEach(m => done.add(m.id)); }
-      else { wire.moveTo(x0, barY); wire.lineTo(x1, barY); }
       ks.forEach(m => {
         if (done.has(m.id)) return;
         const t = P[m.id].twin && ks.find(k => k.id === P[m.id].twin);
@@ -1282,8 +1261,8 @@ function byGenerations(o) {
   /* the family names over the couples they belong to */
   const subs = [];
   const nameOver = (h, text, sub) => { const m = at[h]; if (!m || !text) return; const u = unitOf[h], w = Math.max(smallTitleW(text, 32) + 190, 470); subs.push({ text, size: 32, x: (u.x0 + u.x1) / 2 - w / 2, y: u.ms[0].y - 128, w, h: 72, sub }); };
-  (tree.sections || []).forEach(q => nameOver(q.root, ((LNG.ar && q.titleAr) || q.title || '').trim(), whoseFamily(q.anchor)));
-  (tree.sides || []).forEach(sd => { const a = P[sd.anchor]; if (a && a.up) nameOver(a.up, ((LNG.ar && sd.titleAr) || sd.title || '').trim(), whoseFamily(sd.anchor)); });
+  (tree.sections || []).forEach(q => nameOver(q.root, ((LNG.ar && q.titleAr) || q.title || '').toUpperCase(), whoseFamily(q.anchor)));
+  (tree.sides || []).forEach(sd => { const a = P[sd.anchor]; if (a && a.up) nameOver(a.up, ((LNG.ar && sd.titleAr) || sd.title || '').toUpperCase(), whoseFamily(sd.anchor)); });
   const title = o.title ? Object.assign({}, o.title, { x: W / 2 - o.title.w / 2 }) : o.title;
   return otherLinks(Object.assign({}, o, { W, H, wire, notes, leaves: [], joints: [], segs: [], bars: [], posts: [], links: [], marks: [], subtitles: subs, title, others: [], focus: { x: W / 2, y: H * .4 } }));
 }
@@ -1369,19 +1348,11 @@ function layoutTree() {
   });
   return otherLinks(sideTitles(out));
 }
-/* a line through these points with rounded corners */
-function smoothLine(p, pts, R) {
-  const q = pts.filter((a, i) => !i || Math.abs(a[0] - pts[i - 1][0]) > .4 || Math.abs(a[1] - pts[i - 1][1]) > .4);
-  if (q.length < 2) return;
-  p.moveTo(q[0][0], q[0][1]);
-  for (let i = 1; i < q.length - 1; i++) {
-    const [x0, y0] = q[i - 1], [x1, y1] = q[i], [x2, y2] = q[i + 1], d1 = Math.hypot(x1 - x0, y1 - y0), d2 = Math.hypot(x2 - x1, y2 - y1), r = Math.min(R, d1 / 2, d2 / 2);
-    p.lineTo(x1 - (x1 - x0) / d1 * r, y1 - (y1 - y0) / d1 * r); p.quadraticCurveTo(x1, y1, x1 + (x2 - x1) / d2 * r, y1 + (y2 - y1) / d2 * r);
-  }
-  p.lineTo(q[q.length - 1][0], q[q.length - 1][1]);
-}
 /* how wide another family's name is drawn (see ribbon) */
-function smallTitleW(text, size) { font(mctx, 400, Math.min(size, 32), FD); return mctx.measureText(text).width; }
+function smallTitleW(text, size) {
+  font(mctx, 700, Math.min(size, 32) * .82, FD); if ('letterSpacing' in mctx) mctx.letterSpacing = '3px';
+  const w = mctx.measureText(text).width; if ('letterSpacing' in mctx) mctx.letterSpacing = '0px'; return w;
+}
 const whoseFamily = id => { const who = tree.people[id], first = who ? ((LNG.ar ? who.ar.trim() || who.name.trim() : who.name.trim()).split(/\s+/)[0] || label(who)) : ''; return first ? (LNG.ar ? 'عائلة ' + first : first + '’s family') : ''; };
 /* In the whole family, the father's and the mother's own families stand beside them in our tree. Each gets its name
    over the father's or mother's parents, the same way a married-in family is named, kept clear of the other names. */
@@ -1407,7 +1378,7 @@ function sideTitles(o) {
   sides.forEach(sd => {
     const a = P[sd.anchor], up = a && a.up, g1 = up && o.members.find(m => m.id === up); if (!g1) return;
     const g2 = P[up].partner && o.members.find(m => m.id === P[up].partner), cx = g2 ? (g1.cx + g2.cx) / 2 : g1.cx;
-    const text = ((LNG.ar && sd.titleAr) || sd.title || '').trim(); if (!text) return;
+    const text = ((LNG.ar && sd.titleAr) || sd.title || '').toUpperCase(); if (!text) return;
     const w = Math.max(smallTitleW(text, 32) + 190, 470), h = 72, y = Math.min(o.title.y, Math.min(g1.y, g2 ? g2.y : g1.y) - 134);
     const t = { text, size: 32, x: cx - w / 2, y, w, h, sub: whoseFamily(sd.anchor) };
     for (let k = 0; k < 4; k++) {
@@ -1543,53 +1514,60 @@ function layoutOne(skip, compact) {
   const inner = Math.max(maxX - minX, 600), W = Math.round(inner + 2 * PADX), sh = PADX - minX + (inner - (maxX - minX)) / 2;
   members.forEach(m => { m.x += sh; m.cx += sh; m.px += sh; });
 
-  /* the branches: one fine gold line from between husband and wife, straight down to a bar with rounded ends, and from
-     there straight down to each child. The wedding date sits on the line, which opens to make room for it. */
+  /* the branches: smooth gold curves. A couple's two lines sweep together under them; a few children hang from that point
+     on their own curves, a big family hangs from a bar with rounded shoulders. Small gold leaves grow here and there. */
   const wire = new Path2D(), leaves = [], notes = [], segs = [], joints = [], bars = [], posts = [], R = 16;
-  upSibs.forEach(([m, q]) => { const yb = Math.min(m.py, q.py) - 16; smoothLine(wire, [[m.cx, m.py], [m.cx, yb], [q.cx, yb], [q.cx, q.py]], 10); });
-  /* ax: where the line from the parents comes down. When it stands at one end of the bar it turns into it (turn) */
-  const drops = (xs, tops, by, ax, turn) => {
-    const lo = Math.min(...xs, ax == null ? Infinity : ax), hi = Math.max(...xs, ax == null ? -Infinity : ax), wide = hi - lo;
-    const rOf = i => Math.max(0, Math.min(R, tops[i] - by - 2, wide)), at = v => xs.findIndex(x => Math.abs(x - v) < .5);
-    const atLo = at(lo), atHi = at(hi), turnLo = turn && ax != null && atLo < 0, turnHi = turn && ax != null && atHi < 0;
-    const over = v => ax != null && Math.abs(ax - v) < .5;
-    const bl = wide < 1 ? lo : atLo >= 0 && !over(lo) ? lo + rOf(atLo) : turnLo ? lo + Math.min(R, wide) : lo;
-    const bh = wide < 1 ? hi : atHi >= 0 && !over(hi) ? hi - rOf(atHi) : turnHi ? hi - Math.min(R, wide) : hi;
+  upSibs.forEach(([m, q]) => { const yb = Math.min(m.py, q.py) - 14; wire.moveTo(m.cx, m.py); wire.lineTo(m.cx, yb); wire.lineTo(q.cx, yb); wire.lineTo(q.cx, q.py); });
+  let nLeaf = 0;
+  const drops = (xs, tops, by, ax) => {
+    const lo = Math.min(...xs, ax == null ? Infinity : ax), hi = Math.max(...xs, ax == null ? -Infinity : ax);
+    const rOf = i => Math.max(4, Math.min(R, tops[i] - by - 2));
+    const loIn = xs.some(x => Math.abs(x - lo) < .5) && (ax == null || Math.abs(ax - lo) > .5), hiIn = xs.some(x => Math.abs(x - hi) < .5) && (ax == null || Math.abs(ax - hi) > .5);
+    const bl = loIn ? lo + rOf(xs.findIndex(x => Math.abs(x - lo) < .5)) : lo, bh = hiIn ? hi - rOf(xs.findIndex(x => Math.abs(x - hi) < .5)) : hi;
     if (bh - bl > .5) { wire.moveTo(bl, by); wire.lineTo(bh, by); bars.push({ y: by, l: bl, r: bh }); }
     xs.forEach((x, i) => {
-      const r = rOf(i); posts.push({ x, t: by, b: tops[i] });
-      if (wide >= 1 && !over(x) && Math.abs(x - lo) < .5) { wire.moveTo(x + r, by); wire.quadraticCurveTo(x, by, x, by + r); wire.lineTo(x, tops[i]); }
-      else if (wide >= 1 && !over(x) && Math.abs(x - hi) < .5) { wire.moveTo(x - r, by); wire.quadraticCurveTo(x, by, x, by + r); wire.lineTo(x, tops[i]); }
-      else { wire.moveTo(x, by); wire.lineTo(x, tops[i]); }
+      const r = rOf(i), left = x - lo > .5, right = hi - x > .5;
+      posts.push({ x, t: by, b: tops[i] });
+      if (left) { wire.moveTo(x - r, by); wire.quadraticCurveTo(x, by, x, by + r); }
+      if (right) { wire.moveTo(x + r, by); wire.quadraticCurveTo(x, by, x, by + r); }
+      wire.moveTo(x, left || right ? by + r : by); wire.lineTo(x, tops[i]);
     });
-    return { lo, hi, turnLo, turnHi, r: Math.min(R, wide) };
+    return { lo, hi };
   };
-  const stem = (ax, y0s, by, s) => {
-    if (s.turnLo || s.turnHi) { wire.moveTo(ax, y0s); wire.lineTo(ax, by - s.r); wire.quadraticCurveTo(ax, by, ax + (s.turnLo ? s.r : -s.r), by); }
-    else { wire.moveTo(ax, y0s); wire.lineTo(ax, by); }
-    posts.push({ x: ax, t: y0s, b: by });
-  };
-  const link = (a, b, bottom, kids) => {
-    const sy = a.y + a.h + 6, by = bottom + 64; let ax = a.cx, from = sy;
+  const sCurve = (x0, y0, x1, y1, k) => { const d = y1 - y0; wire.moveTo(x0, y0); wire.bezierCurveTo(x0, y0 + d * (k || .55), x1, y1 - d * .5, x1, y1); };
+  const sprout = (x, y, ang, sz) => leaves.push({ x, y, ang, s: sz || 11 });
+  const link = (a, b, bottom, kids, bar) => {
+    const sy = a.y + a.h + 6, jy = bottom + 48, by = bottom + 66; let ax = a.cx;
+    const xs = kids.map(m => m.cx), tops = kids.map(m => m.y - 4);
+    const near = !bar && kids.length && kids.length <= 3 && Math.max(...xs.map(x => Math.abs(x - (b ? (a.cx + b.cx) / 2 : a.cx)))) <= 260;
     if (b) {
       ax = (a.cx + b.cx) / 2;
       /* husband and wife joined by a gold line across the gap between their frames, unless someone stands between them */
-      const l = a.cx < b.cx ? a : b, r = l === a ? b : a, x0 = l.px + l.pw, x1 = r.px, hy = (l.py + l.ph / 2 + r.py + r.ph / 2) / 2, sb = b.y + b.h + 6;
-      const joined = x1 - x0 > 6 && !members.some(m => m !== l && m !== r && m.px < x1 && m.px + m.pw > x0 && m.py < hy && m.py + m.ph > hy);
-      if (joined) { wire.moveTo(x0, hy); wire.lineTo(x1, hy); from = hy; }
+      const l = a.cx < b.cx ? a : b, r = l === a ? b : a, x0 = l.px + l.pw, x1 = r.px, hy = (l.py + l.ph / 2 + r.py + r.ph / 2) / 2;
+      if (x1 - x0 > 6 && !members.some(m => m !== l && m !== r && m.px < x1 && m.px + m.pw > x0 && m.py < hy && m.py + m.ph > hy)) { wire.moveTo(x0, hy); wire.lineTo(x1, hy); }
+      const meet = kids.length && !near ? by : jy, sb = b.y + b.h + 6;
+      sCurve(a.cx, sy, ax, meet, .82); sCurve(b.cx, sb, ax, meet, .82);
+      if (!kids.length) { joints.push([ax, meet, 4]); }
+      /* a leaf on one of the two lines, alternating sides through the tree */
+      const side = nLeaf++ % 2 ? a : b, sx = side.cx + (ax - side.cx) * .08, syy = (side === a ? sy : sb) + (meet - (side === a ? sy : sb)) * .3;
+      sprout(sx, syy, side.cx < ax ? Math.PI + .55 : -.55, 10);
       const w = P[b.id].wed, q = dp(w);
-      if (w) notes.push({ x: ax, y: Math.max(sy, sb) + 12, max: Math.abs(b.cx - a.cx) - 24, text: LNG.t('Married') + ' ' + showDate(w), short: q.y ? LNG.t('Married') + ' ' + LNG.num(q.y) : '' });
+      if (w) notes.push({ x: ax, y: Math.max(sy, sb) + 7, max: Math.abs(b.cx - a.cx) - 30, text: LNG.t('Married') + ' ' + showDate(w), short: q.y ? LNG.t('Married') + ' ' + LNG.num(q.y) : '' });
       if (!kids.length) return;
-      if (!joined) { const yj = Math.max(sy, sb) + 26; smoothLine(wire, [[a.cx, sy], [a.cx, yj], [b.cx, yj], [b.cx, sb]], R); from = yj; }
+      if (near) { xs.forEach((x, i) => sCurve(ax, jy, x, tops[i])); return; }
+    } else {
+      if (!kids.length) return;
+      if (near) { xs.forEach((x, i) => sCurve(ax, sy, x, tops[i])); return; }
+      wire.moveTo(ax, sy); wire.lineTo(ax, by - R); wire.quadraticCurveTo(ax, by, ax - R, by); wire.moveTo(ax, by - R); wire.quadraticCurveTo(ax, by, ax + R, by);
     }
-    if (!kids.length) return;
-    stem(ax, from, by, drops(kids.map(m => m.cx), kids.map(m => m.y - 4), by, ax, true));
+    const span = drops(xs, tops, by, ax);
+    if (kids.length >= 4 && span.hi - ax > 120) sprout(ax + (span.hi - ax) * .58, by - 1, -1.05, 12);
   };
   /* children standing in columns: the first row hangs from the bar as usual; a line runs down between the first two
      columns to a short bar over each row below */
   const gridLink = (u, bottom) => {
-    const g = u.grid, ms = u.kids.map(k => k.core.members[0]), by = bottom + 64;
-    link(u.members[0], u.members[1], bottom, ms.slice(0, g.cols));
+    const g = u.grid, ms = u.kids.map(k => k.core.members[0]), by = bottom + 66;
+    link(u.members[0], u.members[1], bottom, ms.slice(0, g.cols), true);
     const sx = (ms[0].cx + ms[1].cx) / 2; let last = by;
     for (let r = 1; r < g.rows; r++) {
       const row = ms.slice(r * g.cols, (r + 1) * g.cols), yr = Math.min(...row.map(m => m.y)) - 26;
@@ -1618,9 +1596,9 @@ function layoutOne(skip, compact) {
     drops(g.ms.map(m => m.cx), g.ms.map(m => m.y - 4), by, null);
   });
 
-  const text = ((LNG.ar && tree.titleAr) || tree.title || 'Family Tree').trim();
-  let ts = 50;
-  const tw = () => { font(mctx, 400, ts, FD); return mctx.measureText(text).width; };
+  const text = ((LNG.ar && tree.titleAr) || tree.title || 'Family Tree').toUpperCase();
+  let ts = 42;
+  const tw = () => { font(mctx, 700, ts, FD); if ('letterSpacing' in mctx) mctx.letterSpacing = '2px'; const w = mctx.measureText(text).width; if ('letterSpacing' in mctx) mctx.letterSpacing = '0px'; return w; };
   while (ts > 18 && tw() > W - 2 * PADX - 180) ts--;
   const bw = Math.min(W - 2 * PADX, Math.max(tw() + 190, 470));
   return { W, H, members, segs, joints, notes, wire, leaves, bars, posts,
@@ -1629,115 +1607,195 @@ function layoutOne(skip, compact) {
 }
 
 /* ---------- painting ---------- */
-/* ---------- the look: a quiet ground, portraits in slim gold arches (the arch of the Ishtar Gate and of the shrine), fine lines ---------- */
-const ART = {}, artAsked = {};
-const needArt = keys => keys.forEach(k => { if (artAsked[k]) return; artAsked[k] = 1; const im = new Image(); im.onload = () => { ART[k] = im; renderSoon(); }; im.src = 'art/' + k + '.webp'; });
-needArt(['em-shrine', 'em-gate', 'em-lam', 'em-zig']);
-/* the gold of lines, stars and edges */
-function leaf() { return T.line; }
-/* a line stays visible however far out the tree is zoomed */
-function thin(c, w) { const t = c.getTransform(), k = Math.hypot(t.a, t.b) || 1; return Math.max(w, 1.1 / k); }
-/* the frame: straight sides under a round arch */
-function archPath(x, y, w, h) {
-  const r = w / 2, b = Math.min(3, w * .03), p = new Path2D();
-  p.moveTo(x, y + r); p.arc(x + r, y + r, r, Math.PI, 0); p.lineTo(x + w, y + h - b); p.quadraticCurveTo(x + w, y + h, x + w - b, y + h);
-  p.lineTo(x + b, y + h); p.quadraticCurveTo(x, y + h, x, y + h - b); p.closePath(); return p;
+/* ---------- painting style: gold leaf and kintsugi cracks on black stone, taken from the family's zodiac painting ---------- */
+const ART = {};
+['paper', 'gold', 'enso', 'stone', 'ring', 'em-shrine', 'em-gate', 'em-lam', 'em-zig', 'em-cuneL', 'em-cuneR'].forEach(k => { const im = new Image(); im.onload = () => { ART[k] = im; if (k === 'gold') ART.silver = greyOf(im); renderSoon(); }; im.src = 'art/' + k + '.webp'; });
+function greyOf(im) {
+  const cv2 = document.createElement('canvas'); cv2.width = im.naturalWidth; cv2.height = im.naturalHeight;
+  const g = cv2.getContext('2d'); g.drawImage(im, 0, 0);
+  try { const d = g.getImageData(0, 0, cv2.width, cv2.height), a = d.data; for (let i = 0; i < a.length; i += 4) { const v = Math.min(255, (a[i] * .3 + a[i + 1] * .59 + a[i + 2] * .11) * 1.12); a[i] = v; a[i + 1] = v * 1.01; a[i + 2] = Math.min(255, v * 1.06); } g.putImageData(d, 0, 0); } catch (e) {}
+  return cv2;
 }
-/* the eight-pointed star of Ishtar */
-function star8(c, x, y, r) {
-  c.beginPath(); for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8 - Math.PI / 2, q = i % 2 ? r * .42 : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.closePath(); c.fill();
+/* the gold leaf itself, as a fill */
+function leaf(c) {
+  const im = T === THEMES.silver ? ART.silver : ART.gold;
+  return im ? c.createPattern(im, 'repeat') : metal(c, 0, 0, 260, 260);
+}
+/* one stroke of a brush: full in the middle, thin and broken at both ends */
+function brush(c, x0, y0, x1, y1, w, rnd) {
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / len, ny = (x1 - x0) / len, n = Math.max(6, Math.ceil(len / 12)), top = [], bot = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, taper = Math.min(1, t * 7, (1 - t) * 7), ww = w * (.3 + .7 * taper) * (.82 + rnd() * .36) / 2, px = x0 + (x1 - x0) * t, py = y0 + (y1 - y0) * t;
+    top.push([px + nx * ww, py + ny * ww]); bot.push([px - nx * ww, py - ny * ww]);
+  }
+  c.beginPath(); top.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); bot.reverse().forEach(q => c.lineTo(q[0], q[1])); c.closePath(); c.fill();
+  const a0 = c.globalAlpha;
+  for (let i = 0, k = len / 10; i < k; i++) { const t = rnd(), o = (rnd() - .5) * w * 1.5; c.globalAlpha = a0 * (.3 + rnd() * .55); c.fillRect(x0 + (x1 - x0) * t + nx * o, y0 + (y1 - y0) * t + ny * o, .8 + rnd() * 2.4, .8 + rnd() * 1.4); }
+  c.globalAlpha = a0;
+}
+/* a frame painted with four brush strokes that run a little past the corners */
+/* the frame of a picture: a polished gold border, lit from the top left, with mitred corners, then a black band and
+   a fine gold line around the photo. Drawn only around the photo, never over it */
+function cleanFrame(c, x, y, w, h, b) {
+  const g = b * .52, x1 = x + w, y1 = y + h, t = b - 1.9;
+  c.save();
+  const ring = new Path2D(); ring.rect(x, y, w, h); ring.rect(x + b, y + b, w - 2 * b, h - 2 * b);
+  c.fillStyle = '#070605'; c.fill(ring, 'evenodd');
+  const band = new Path2D(); band.rect(x, y, w, h); band.rect(x + g, y + g, w - 2 * g, h - 2 * g);
+  c.fillStyle = metal(c, x, y, x1, y1); c.fill(band, 'evenodd');
+  const side = (pts, col) => { c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath(); c.fillStyle = col; c.fill(); };
+  side([[x, y], [x1, y], [x1 - g, y + g], [x + g, y + g]], 'rgba(255,246,214,.32)');
+  side([[x, y], [x + g, y + g], [x + g, y1 - g], [x, y1]], 'rgba(255,246,214,.14)');
+  side([[x1, y], [x1, y1], [x1 - g, y1 - g], [x1 - g, y + g]], 'rgba(0,0,0,.18)');
+  side([[x, y1], [x + g, y1 - g], [x1 - g, y1 - g], [x1, y1]], 'rgba(0,0,0,.32)');
+  c.lineWidth = .8; c.strokeStyle = 'rgba(0,0,0,.4)'; c.beginPath();
+  [[x, y, 1, 1], [x1, y, -1, 1], [x, y1, 1, -1], [x1, y1, -1, -1]].forEach(q => { c.moveTo(q[0], q[1]); c.lineTo(q[0] + q[2] * g, q[1] + q[3] * g); }); c.stroke();
+  c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,.9)'; c.strokeRect(x - .5, y - .5, w + 1, h + 1);
+  c.lineWidth = .8; c.strokeStyle = 'rgba(255,242,205,.6)'; c.strokeRect(x + .9, y + .9, w - 1.8, h - 1.8);
+  c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeRect(x + g + .4, y + g + .4, w - 2 * g - .8, h - 2 * g - .8);
+  c.lineWidth = Math.max(1.1, b * .14); c.strokeStyle = metal(c, x, y, x1, y1); c.strokeRect(x + t, y + t, w - 2 * t, h - 2 * t);
+  c.restore();
+}
+function brushFrame(c, x, y, w, h, b, rnd) {
+  const o = b * .45, m = b / 2;
+  brush(c, x - o, y + m, x + w + o, y + m, b, rnd); brush(c, x + w - m, y - o, x + w - m, y + h + o, b, rnd);
+  brush(c, x + w + o, y + h - m, x - o, y + h - m, b, rnd); brush(c, x + m, y + h + o, x + m, y - o, b, rnd);
+}
+/* a kintsugi crack: a gold vein that wanders and sometimes splits */
+function crack(c, x, y, a, len, w, rnd, depth) {
+  c.lineWidth = w; c.beginPath(); c.moveTo(x, y);
+  let left = len;
+  while (left > 0) {
+    const step = 10 + rnd() * 26; a += (rnd() - .5) * .9; x += Math.cos(a) * step; y += Math.sin(a) * step; left -= step; c.lineTo(x, y);
+    if (depth < 2 && rnd() < .13) { c.stroke(); crack(c, x, y, a + (rnd() < .5 ? -1 : 1) * (.5 + rnd() * .7), left * (.3 + rnd() * .4), w * .6, rnd, depth + 1); c.lineWidth = w; c.beginPath(); c.moveTo(x, y); }
+    w = Math.max(.6, w * .97); c.lineWidth = w;
+  }
+  c.stroke();
+}
+/* a flake of gold leaf */
+function fleck(c, x, y, r, rnd) {
+  c.beginPath(); const n = 5 + (rnd() * 3 | 0);
+  for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + rnd() * .5, q = r * (.45 + rnd() * .75); c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+  c.closePath(); c.fill();
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function metal(c, x0, y0, x1, y1) {
+  const g = c.createLinearGradient(x0, y0, x1, y1);
+  [0, .16, .4, .58, .8, 1].forEach((s, i) => g.addColorStop(s, T.metal[i]));
+  return g;
+}
+function ink(c, y0, y1) {
+  const g = c.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, T.ink[0]); g.addColorStop(.5, T.ink[1]); g.addColorStop(1, T.ink[2]);
+  return g;
 }
 function portrait(c, m, p, x, y, w, h) {
   const ph = photos[m.id], cx = x + w / 2;
-  c.save(); c.clip(archPath(x, y, w, h));
+  c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
   if (ph && ph.img) {
     const iw = ph.img.naturalWidth, ih = ph.img.naturalHeight, s = Math.max(w / iw, h / ih) * p.z, sw = w / s, sh = h / s;
     c.drawImage(ph.img, (iw - sw) * p.fx, (ih - sh) * p.fy, sw, sh, x, y, w, h);
+    const v = c.createRadialGradient(cx, y + h * .45, w * .4, cx, y + h / 2, h * .85);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.4)');
+    c.fillStyle = v; c.fillRect(x, y, w, h);
   } else {
-    const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, T.plate[0]); g.addColorStop(1, T.plate[1]);
+    const g = c.createRadialGradient(cx, y + h * .36, w * .08, cx, y + h * .5, h * .8);
+    g.addColorStop(0, '#5d574d'); g.addColorStop(.55, '#2e2a25'); g.addColorStop(1, '#13110f');
     c.fillStyle = g; c.fillRect(x, y, w, h);
-    const said = (LNG.ar && p.ar.trim()) || p.name.trim() || p.ar.trim(), one = said ? Array.from(said)[0].toUpperCase() : '';
-    if (one && !p.pet) {
-      /* no picture yet: the first letter of the name */
-      const arab = /[\u0600-\u06ff]/.test(one); font(c, 400, Math.round(h * (arab ? .42 : .4)), FD); c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = A(.72);
-      const q = c.measureText(one), up = q.actualBoundingBoxAscent, dn = q.actualBoundingBoxDescent; c.fillText(one, cx, y + h * .54 + (up - dn) / 2);
+    c.fillStyle = '#181512'; c.strokeStyle = A(.28); c.lineWidth = 1.2;
+    c.beginPath();
+    if (p.pet) {
+      const hy = y + h * .56, hw = w * .27;
+      c.moveTo(cx - hw, hy - h * .04); c.lineTo(cx - hw * .92, hy - h * .3); c.lineTo(cx - hw * .3, hy - h * .17);
+      c.quadraticCurveTo(cx, hy - h * .2, cx + hw * .3, hy - h * .17);
+      c.lineTo(cx + hw * .92, hy - h * .3); c.lineTo(cx + hw, hy - h * .04);
+      c.bezierCurveTo(cx + hw * 1.25, hy + h * .16, cx + hw * 1.6, y + h * .82, cx + hw * 1.7, y + h + 4);
+      c.lineTo(cx - hw * 1.7, y + h + 4);
+      c.bezierCurveTo(cx - hw * 1.6, y + h * .82, cx - hw * 1.25, hy + h * .16, cx - hw, hy - h * .04);
     } else {
-      c.fillStyle = A(.2); c.beginPath();
-      if (p.pet) {
-        const hy = y + h * .56, hw = w * .27;
-        c.moveTo(cx - hw, hy - h * .04); c.lineTo(cx - hw * .92, hy - h * .3); c.lineTo(cx - hw * .3, hy - h * .17);
-        c.quadraticCurveTo(cx, hy - h * .2, cx + hw * .3, hy - h * .17);
-        c.lineTo(cx + hw * .92, hy - h * .3); c.lineTo(cx + hw, hy - h * .04);
-        c.bezierCurveTo(cx + hw * 1.25, hy + h * .16, cx + hw * 1.6, y + h * .82, cx + hw * 1.7, y + h + 4);
-        c.lineTo(cx - hw * 1.7, y + h + 4);
-        c.bezierCurveTo(cx - hw * 1.6, y + h * .82, cx - hw * 1.25, hy + h * .16, cx - hw, hy - h * .04);
-      } else {
-        c.ellipse(cx, y + h * .42, w * .16, h * .165, 0, 0, 6.2832);
-        c.moveTo(x + w * .12, y + h + 4);
-        c.bezierCurveTo(x + w * .14, y + h * .74, x + w * .34, y + h * .68, cx, y + h * .68);
-        c.bezierCurveTo(x + w * .66, y + h * .68, x + w * .86, y + h * .74, x + w * .88, y + h + 4);
-      }
-      c.closePath(); c.fill();
+      c.ellipse(cx, y + h * .4, w * .17, h * .185, 0, 0, 6.2832);
+      c.moveTo(x + w * .05, y + h + 4);
+      c.bezierCurveTo(x + w * .07, y + h * .7, x + w * .34, y + h * .66, cx, y + h * .66);
+      c.bezierCurveTo(x + w * .66, y + h * .66, x + w * .93, y + h * .7, x + w * .95, y + h + 4);
     }
+    c.closePath(); c.fill(); c.stroke();
   }
   c.restore();
 }
 /* a soft dark halo under writing, so names stay clear where the gold ring passes behind them */
 function halo(c, on) {
-  if (!on || !T.art) { c.shadowColor = 'transparent'; c.shadowBlur = 0; return; }
+  if (!on) { c.shadowColor = 'transparent'; c.shadowBlur = 0; return; }
   const t = c.getTransform(); c.shadowColor = 'rgba(0,0,0,.95)'; c.shadowBlur = 7 * Math.hypot(t.a, t.b); c.shadowOffsetX = c.shadowOffsetY = 0;
 }
 function textRows(c, rows, cx, y) {
   c.save(); halo(c, true);
-  rows.forEach(r => { font(c, 400, r.size, r.fam || FB); c.fillStyle = T[r.col]; r.lines.forEach(l => { c.fillText(l, cx, y); y += r.lh; }); y += 3; });
+  rows.forEach(r => { font(c, 500, r.size, FS, r.italic); c.fillStyle = T[r.col]; r.lines.forEach(l => { c.fillText(l, cx, y); c.fillText(l, cx, y); y += r.lh; }); y += 3; });
   c.restore();
   return y;
 }
 function member(c, m) {
   const p = tree.people[m.id]; if (!p) return;
-  const x = m.px, y = m.py, w = m.pw, h = m.ph, b = 6;
-  if (T.art) { c.fillStyle = T.bg; c.fill(archPath(x, y, w, h)); }
+  const x = m.px, y = m.py, w = m.pw, h = m.ph, b = m.feat ? 11 : 8, rnd = mulberry(7 + m.px * 13 + m.py * 7);
+  /* one soft shadow per frame; the brush strokes themselves stay sharp, which also keeps drawing quick */
+  c.save(); c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = m.feat ? 26 : 16; c.fillStyle = '#080706'; c.fillRect(x + b * .4, y + b * .4, w - b * .8, h - b * .8); c.restore();
   portrait(c, m, p, x + b, y + b, w - 2 * b, h - 2 * b);
-  if (p.dead) mourning(c, x + b, y + b, w - 2 * b, h - 2 * b);
-  c.strokeStyle = T.line; c.lineWidth = thin(c, 1.6); c.stroke(archPath(x + .8, y + .8, w - 1.6, h - 1.6));
+  cleanFrame(c, x, y, w, h, b);
+  c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 1; c.strokeRect(x + b - .5, y + b - .5, w - 2 * b + 1, h - 2 * b + 1);
+  if (p.dead) mourning(c, x, y, w, h);
 
-  c.save(); c.textAlign = 'center'; c.textBaseline = 'top'; halo(c, true);
-  let ty = y + h + 16;
-  font(c, 400, m.size, m.feat ? FD : FS); c.fillStyle = m.ghost ? T.ghost : T.name;
-  m.lines.forEach(l => { c.fillText(l, m.cx, ty); ty += m.lh || m.size * 1.24; });
-  ty = textRows(c, m.pre || [], m.cx, ty);
-  textRows(c, m.post || m.rows || [], m.cx, ty + 5);
-  c.restore();
-}
-/* a black satin band across the shoulder of the arch, edged in gold, for someone who has passed away */
-function mourning(c, x, y, w, h) {
-  const a1 = w * .4, t = w * .115, a2 = a1 + t * Math.SQRT2, R = x + w;
-  c.save(); c.clip(archPath(x, y, w, h));
-  const band = new Path2D(); band.moveTo(R - a2, y); band.lineTo(R - a1, y); band.lineTo(R, y + a1); band.lineTo(R, y + a2); band.closePath();
-  const mx = R - (a1 + a2) / 4, my = y + (a1 + a2) / 4, k = t * .5, g = c.createLinearGradient(mx - k, my - k, mx + k, my + k);
-  g.addColorStop(0, '#050506'); g.addColorStop(.5, '#26262b'); g.addColorStop(1, '#050506');
-  c.fillStyle = g; c.fill(band);
-  c.strokeStyle = T.line; c.lineWidth = Math.max(1, w * .009);
-  c.beginPath(); c.moveTo(R - a1, y); c.lineTo(R, y + a1); c.moveTo(R - a2, y); c.lineTo(R, y + a2); c.stroke();
-  c.restore();
-}
-/* a family's name. The tree's own title has the name in the other language under it and the star of Ishtar on a fine line;
-   another family's name on the same picture is smaller, with whose family it is */
-function ribbon(c, t0, small) {
-  const t = t0 || L.title, cx = t.x + t.w / 2, y = t.y, h = t.h;
-  c.save(); halo(c, true); c.textAlign = 'center'; c.textBaseline = 'middle';
-  font(c, 400, small ? Math.min(t.size, 32) : t.size, FD); c.fillStyle = T.head;
-  if (small) {
-    c.fillText(t.text, cx, y + h / 2 + 4);
-    if (t.sub) { font(c, 400, 16, FB); c.fillStyle = T.role; c.fillText(t.sub, cx, y + h + 8); }
-    c.restore(); return;
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  if (m.feat) {
+    const py = y + h - 8, pH = m.plateH;
+    font(c, 700, m.size, FD);
+    const lh = m.size * 1.24, top = Math.max(y + h + 12, py + (pH - m.lines.length * lh) / 2 + m.size * .2);
+    c.save(); c.fillStyle = leaf(c); c.shadowColor = 'rgba(0,0,0,.95)'; c.shadowBlur = 10;
+    m.lines.forEach((l, i) => c.fillText(l, m.cx, top + i * lh));
+    c.shadowBlur = 0; c.shadowColor = 'transparent';
+    const wd = Math.min(m.plateW, Math.max.apply(0, m.lines.map(l => c.measureText(l).width)) + 30);
+    const uy = Math.max(py + pH + 12, top + m.lines.length * lh + 6);
+    brush(c, m.cx - wd / 2, uy, m.cx + wd / 2, uy, 4.5, rnd); c.restore();
+    textRows(c, m.rows, m.cx, uy + 18);
+    return;
   }
-  const other = ((LNG.ar ? tree.title : tree.titleAr) || '').trim(), two = other && other !== t.text;
-  c.fillText(t.text, cx, y + (two ? 14 : 28));
-  if (two) { font(c, 400, Math.round(t.size * (LNG.ar ? .44 : .56)), FD); c.fillStyle = T.line; c.fillText(other, cx, y + 62); }
-  const oy = y + 98; c.fillStyle = c.strokeStyle = T.line; star8(c, cx, oy, 8);
-  c.globalAlpha = .65; c.lineWidth = thin(c, 1); c.beginPath(); c.moveTo(cx - 20, oy); c.lineTo(cx - 116, oy); c.moveTo(cx + 20, oy); c.lineTo(cx + 116, oy); c.stroke();
+  let ty = y + h + 14, widest = 0;
+  font(c, m.ghost ? 500 : 600, m.size, FS, m.ghost);
+  c.fillStyle = m.ghost ? T.ghost : T.name;
+  m.lines.forEach(l => { c.fillText(l, m.cx, ty); widest = Math.max(widest, c.measureText(l).width); ty += m.lh; });
+  ty = textRows(c, m.pre, m.cx, ty);
+  const rw = Math.min(m.w, widest + 30); c.fillStyle = leaf(c); c.globalAlpha = .85; brush(c, m.cx - rw / 2, ty + 4, m.cx + rw / 2, ty + 4, 2.6, rnd); c.globalAlpha = 1;
+  textRows(c, m.post, m.cx, ty + 12);
+}
+/* a black satin band across the top corner of the frame, edged in gold, for someone who has passed away */
+function mourning(c, x, y, w, h) {
+  const m = Math.min(w, h), a1 = m * .19, t = m * .13, a2 = a1 + t * Math.SQRT2, R = x + w;
+  c.save();
+  c.beginPath(); c.rect(x - 1, y - 1, w + 2, h + 2); c.clip();
+  const band = new Path2D(); band.moveTo(R - a2, y - 2); band.lineTo(R - a1, y - 2); band.lineTo(R + 2, y + a1 + 2); band.lineTo(R + 2, y + a2 + 2); band.closePath();
+  /* satin: dark at the edges, a soft sheen down the middle */
+  const mx = R - (a1 + a2) / 4, my = y + (a1 + a2) / 4, k = t * .5;
+  const g = c.createLinearGradient(mx - k, my - k, mx + k, my + k);
+  g.addColorStop(0, '#030303'); g.addColorStop(.42, '#262626'); g.addColorStop(.55, '#3a3a3a'); g.addColorStop(.7, '#121212'); g.addColorStop(1, '#020202');
+  c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = m * .06; c.shadowOffsetY = m * .012;
+  c.fillStyle = g; c.fill(band);
+  c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
+  /* fine gold edges, like the thread on a mourning band */
+  c.strokeStyle = leaf(c); c.lineWidth = Math.max(1.2, m * .012); c.globalAlpha = .95;
+  c.beginPath(); c.moveTo(R - a1 - 1, y - 2); c.lineTo(R + 2, y + a1 + 1); c.moveTo(R - a2 + 1, y - 2); c.lineTo(R + 2, y + a2 - 1); c.stroke();
   c.restore();
+}
+function ribbon(c, t0, small) {
+  const t = t0 || L.title, x = t.x, y = t.y, w = t.w, h = t.h, rnd = mulberry(4242);
+  font(c, 700, small ? Math.min(t.size, 32) * .82 : t.size, FD); c.textAlign = 'center'; c.textBaseline = 'middle';
+  if ('letterSpacing' in c) c.letterSpacing = '3px';
+  const tw = c.measureText(t.text).width;
+  /* another family's name stands on its own in gold, with its line and whose family it is: no plate, no badge */
+  c.save(); c.fillStyle = leaf(c); c.globalAlpha = .9;
+  brush(c, x + w / 2 - tw / 2 - 40, y + h - 4, x + w / 2 + tw / 2 + 40, y + h - 8, 7, rnd);
+  c.globalAlpha = .55; brush(c, x + w / 2 - tw / 2 + 10, y + h + 6, x + w / 2 + tw / 2 - 30, y + h + 4, 2.4, rnd);
+  c.globalAlpha = 1; if (small) halo(c, true); c.fillText(t.text, x + w / 2, y + h / 2 - 4); c.restore();
+  if (small && t.sub) { c.save(); halo(c, true); if ('letterSpacing' in c) c.letterSpacing = '0px'; font(c, 500, 17, FS, !LNG.ar); c.fillStyle = T.role || '#d9b25f'; c.textAlign = 'center'; c.textBaseline = 'top'; c.fillText(t.sub, x + w / 2, y + h + 12); c.restore(); }
+  if ('letterSpacing' in c) c.letterSpacing = '0px';
+  c.fillStyle = leaf(c); [[x + w / 2 - tw / 2 - 58, 5], [x + w / 2 + tw / 2 + 58, 4], [x + w / 2 + tw / 2 + 74, 2.4]].forEach(f => fleck(c, f[0], y + h - 6, f[1], rnd));
 }
 function scene(c, o) {
   o = o || {};
@@ -1745,45 +1803,57 @@ function scene(c, o) {
   T = THEMES[tree.theme] || THEMES.onyx;
   const W = L.W, H = L.H, v = o.view, seen = v ? (x, y, w, h, pad) => x + w + pad > v.x0 && x - pad < v.x1 && y + h + pad > v.y0 && y - pad < v.y1 : () => true;
   if (o.bg) c.drawImage(o.bg, 0, 0, W, H); else backdrop(c, W, H);
-  if (o.frame) { c.strokeStyle = T.line; c.lineWidth = 1.6; c.strokeRect(22, 22, W - 44, H - 44); c.globalAlpha = .5; c.lineWidth = 1; c.strokeRect(29, 29, W - 58, H - 58); c.globalAlpha = 1; }
+  const rnd = mulberry(9173 + L.members.length * 131 + 7);
   ribbon(c);
-  /* the small notes (wedding dates, twins) sit on the lines, which open to make room for them */
-  font(c, 400, 14, FB);
-  const said = L.notes.map(n => { const w = c.measureText(n.text).width; if (w <= n.max) return { n, t: n.text, w }; const s = n.short ? c.measureText(n.short).width : 0; return s && s <= n.max ? { n, t: n.short, w: s } : null; }).filter(q => q && seen(q.n.x, q.n.y, 0, 0, q.n.max + 40));
-  c.save();
-  if (said.length) { const open = new Path2D(); open.rect(-10, -10, W + 20, H + 20); said.forEach(q => open.rect(q.n.x - q.w / 2 - 6, q.n.y - 12, q.w + 12, 24)); c.clip(open, 'evenodd'); }
-  goldWire(c, L.wire);
-  c.restore();
+  goldWire(c, L.wire, 3.4);
   (L.links || []).forEach(k => familyLink(c, k));
   (L.others || []).forEach(k => familyLink(c, k));
   (L.subtitles || []).forEach(t => ribbon(c, t, true));
-  c.save(); halo(c, true); c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 400, 14, FB); c.fillStyle = T.role;
-  said.forEach(q => c.fillText(q.t, q.n.x, q.n.y));
+
+  L.leaves.forEach(f => { if (seen(f.x, f.y, 0, 0, 60)) goldLeaf(c, f.x, f.y, f.ang, f.s); });
+  c.save(); c.fillStyle = leaf(c); L.joints.forEach(j => { if (seen(j[0], j[1], 0, 0, 40)) fleck(c, j[0], j[1], j[2] * 1.1, mulberry(9173 + (j[0] * 13 + j[1] * 7 | 0))); }); c.restore();
+  c.textAlign = 'center'; c.textBaseline = 'middle'; font(c, 500, 15, FS, !LNG.ar); c.fillStyle = T.role;
+  c.save(); halo(c, true);
+  L.notes.forEach(n => { if (!seen(n.x, n.y, 0, 0, n.max + 40)) return; const t = c.measureText(n.text).width <= n.max ? n.text : n.short && c.measureText(n.short).width <= n.max ? n.short : ''; if (t) c.fillText(t, n.x, n.y); });
   c.restore();
+  /* the main person sits inside the ensō from the painting */
+  if (ART.enso) L.members.filter(m => m.feat).forEach(m => { const d = m.ph * 1.4; c.save(); c.drawImage(ART.enso, m.cx - d / 2, m.py + m.ph * .5 - d / 2, d, d); c.restore(); });
   L.members.forEach(m => { if (seen(m.x, m.y, m.w, m.h, 80)) member(c, m); });
 }
-/* the ground behind the whole family */
+/* the stone ground behind the whole family */
 function backdrop(c, W, H) {
+  const rnd = mulberry(9173 + L.members.length * 131), grey = T === THEMES.silver;
   c.fillStyle = T.bg; c.fillRect(0, 0, W, H);
-  /* Mohammed's own picture: dark stone, one great ring of gold around the family and gold cracks in the corners */
-  if (T.art) {
-    needArt(['stone', 'ring', 'em-cuneL', 'em-cuneR']);
-    if (ART.stone && ART.ring) {
-      const s = Math.sqrt(W * H / (1653 * 952));
-      c.save(); const pat = c.createPattern(ART.stone, 'repeat');
-      try { pat.setTransform(new DOMMatrix().scale(s)); } catch (e) {}
-      c.fillStyle = pat; c.fillRect(0, 0, W, H); c.restore();
-      c.save(); c.globalAlpha = .92; c.drawImage(ART.ring, 0, 0, W, H); c.restore();
-    }
-  } else {
-    /* a soft light in the middle that is gone before the edges, so the picture and the page are one ground */
-    c.save(); c.translate(W / 2, H / 2); c.scale(W / 2, H / 2);
-    const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-    g.addColorStop(0, 'rgba(' + T.glow + ',.26)'); g.addColorStop(.45, 'rgba(' + T.glow + ',.13)'); g.addColorStop(.8, 'rgba(' + T.glow + ',.03)'); g.addColorStop(1, 'rgba(' + T.glow + ',0)');
-    c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore();
+  const glow = () => {
+    const g = c.createRadialGradient(L.focus.x, L.focus.y, 0, L.focus.x, L.focus.y, Math.max(W, H) * .62);
+    g.addColorStop(0, 'rgba(' + T.glow + ',.16)'); g.addColorStop(.5, 'rgba(' + T.glow + ',.05)'); g.addColorStop(1, 'rgba(' + T.glow + ',0)');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+  };
+  /* Mohammed's design: dark stone, one great ring of gold around the family, gold cracks in the corners,
+     and the emblems of Karbala, Babylon and Assyria in the empty places */
+  if (ART.stone && ART.ring) {
+    const s = Math.sqrt(W * H / (1653 * 952));
+    c.save(); const pat = c.createPattern(ART.stone, 'repeat');
+    try { pat.setTransform(new DOMMatrix().scale(s)); } catch (e) {}
+    if (T !== THEMES.onyx) c.globalCompositeOperation = 'soft-light';
+    c.fillStyle = pat; c.fillRect(0, 0, W, H); c.restore();
+    if (T !== THEMES.onyx) glow();
+    c.save(); if (grey) c.filter = 'grayscale(1) brightness(1.12)';
+    c.globalAlpha = .92; c.drawImage(ART.ring, 0, 0, W, H);
+    if (window.FTH) (L.emblems || []).forEach(e => FTH.draw(c, e, ART['em-' + e.kind], .92));
+    c.restore();
+    return;
   }
-  /* the emblems of Karbala, Babylon and Assyria, faint, in the empty places */
-  if (window.FTH) { c.save(); if (T === THEMES.silver) c.filter = 'grayscale(1) brightness(1.12)'; (L.emblems || []).forEach(e => FTH.draw(c, e, ART['em-' + e.kind], T.art ? .92 : .4)); c.restore(); }
+  if (ART.paper) {
+    c.save(); const pat = c.createPattern(ART.paper, 'repeat');
+    try { pat.setTransform(new DOMMatrix().scale(1.7)); } catch (e) {}
+    if (T !== THEMES.onyx) c.globalCompositeOperation = 'soft-light'; else c.globalAlpha = .75;
+    c.fillStyle = pat; c.fillRect(0, 0, W, H); c.restore();
+  }
+  glow();
+  /* one great brushed swirl of gold behind the whole family */
+  if (ART.enso) { c.save(); c.globalAlpha = .36; c.drawImage(ART.enso, W * .03, H * .07, W * .94, H * .88); c.restore(); }
+  painted(c, W, H, rnd);
 }
 /* the line from someone who married in to their own parents: rounded corners, a dark edge so the branches it crosses
    look cut where it passes, gold leaf with a soft dash, and the family's medal where it arrives */
@@ -1798,8 +1868,10 @@ function familyLink(c, k) {
   }
   p.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
   c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
-  c.strokeStyle = T.bg; c.lineWidth = 9; c.stroke(p);
-  c.lineCap = 'butt'; c.setLineDash([8, 6]); c.strokeStyle = T.line; c.lineWidth = thin(c, 1.6); c.stroke(p);
+  c.strokeStyle = T.bg || '#0b0a08'; c.lineWidth = 13; c.stroke(p);
+  c.strokeStyle = 'rgba(0,0,0,.65)'; c.lineWidth = 7; c.stroke(p);
+  c.setLineDash([14, 7]); c.strokeStyle = leaf(c); c.lineWidth = 3.6; c.stroke(p);
+  c.setLineDash([]); c.globalAlpha = .5; c.strokeStyle = '#fff1c9'; c.lineWidth = 1; c.translate(-.5, -.6); c.setLineDash([14, 7]); c.stroke(p);
   c.restore();
   /* bridges: clear the crossing, put the branch back whole, and arch the family line over it */
   (k.hops || []).forEach(h => {
@@ -1807,23 +1879,68 @@ function familyLink(c, k) {
     c.save(); c.fillStyle = T.bg || '#0b0a08'; c.beginPath(); c.arc(h.x, h.y, r + 5, 0, Math.PI * 2); c.fill(); c.restore();
     const under = new Path2D();
     if (h.v) { under.moveTo(h.x - r - 7, h.y); under.lineTo(h.x + r + 7, h.y); } else { under.moveTo(h.x, h.y - r - 7); under.lineTo(h.x, h.y + r + 7); }
-    goldWire(c, under);
+    goldWire(c, under, 3.4);
     const arch = new Path2D();
     if (h.v) { arch.moveTo(h.x, h.y - r - 6); arch.lineTo(h.x, h.y - r); arch.arc(h.x, h.y, r, -Math.PI / 2, Math.PI / 2, false); arch.lineTo(h.x, h.y + r + 6); }
     else { arch.moveTo(h.x - r - 6, h.y); arch.lineTo(h.x - r, h.y); arch.arc(h.x, h.y, r, Math.PI, 0, false); arch.lineTo(h.x + r + 6, h.y); }
     c.save(); c.lineCap = 'round';
-    c.strokeStyle = T.line; c.lineWidth = thin(c, 1.6); c.stroke(arch);
+    c.strokeStyle = 'rgba(0,0,0,.65)'; c.lineWidth = 7; c.stroke(arch);
+    c.strokeStyle = leaf(c); c.lineWidth = 3.6; c.stroke(arch);
     c.restore();
   });
 }
-/* a branch: one fine gold line */
-function goldWire(c, path) {
-  c.save(); c.lineCap = 'butt'; c.lineJoin = 'round'; c.strokeStyle = T.line; c.lineWidth = thin(c, 1.6);
-  if (T.art) { c.save(); c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth += 3; c.stroke(path); c.restore(); }
-  c.stroke(path); c.restore();
+/* a small numbered gold medal: the same number on a person and on their family's own little tree */
+function medal(c, x, y, n) {
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = 8; c.fillStyle = '#120e09'; c.beginPath(); c.arc(x, y, 21, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+  c.fillStyle = leaf(c); c.beginPath(); c.arc(x, y, 18, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = 'rgba(40,26,6,.55)'; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, 14, 0, Math.PI * 2); c.stroke();
+  c.fillStyle = '#1a1206'; font(c, 700, 20, FS); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(LNG.num(n), x, y + 1);
+  c.restore();
+}
+/* a branch drawn as a fine gold wire: a dark edge for depth, gold leaf, and a thin highlight along the top */
+function goldWire(c, path, wd) {
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+  c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = wd + 2.6; c.stroke(path);
+  c.strokeStyle = leaf(c); c.lineWidth = wd; c.stroke(path);
+  c.globalAlpha = .5; c.strokeStyle = '#fff1c9'; c.lineWidth = Math.max(.8, wd * .3); c.translate(-.5, -.7); c.stroke(path);
+  c.restore();
+}
+/* the same person shown twice (in our tree and in their own family): a dotted gold line under their names joins them */
+function bridge(c, a, b) {
+  const ya = a.y + a.h + 6, yb = b.y + b.h + 6, gy = Math.max(ya, yb) + 20, dir = b.cx > a.cx ? 1 : -1;
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.setLineDash([1, 9]);
+  const p = new Path2D(); p.moveTo(a.cx, ya); p.quadraticCurveTo(a.cx, gy, a.cx + dir * 22, gy); p.lineTo(b.cx - dir * 22, gy); p.quadraticCurveTo(b.cx, gy, b.cx, yb);
+  c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = 5.5; c.stroke(p);
+  c.strokeStyle = leaf(c); c.lineWidth = 3.4; c.stroke(p);
+  c.setLineDash([]); c.fillStyle = leaf(c);
+  [[a.cx, ya], [b.cx, yb]].forEach(q => { c.beginPath(); c.arc(q[0], q[1], 4.5, 0, Math.PI * 2); c.fill(); });
+  c.restore();
+}
+/* a small gold leaf on a curling stem */
+function goldLeaf(c, x, y, ang, s) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.lineCap = 'round';
+  c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 3.4; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(s * .3, -s * .05, s * .55, -s * .02); c.stroke();
+  c.strokeStyle = leaf(c); c.lineWidth = 1.8; c.stroke();
+  const blade = new Path2D(); blade.moveTo(s * .45, 0); blade.bezierCurveTo(s * .8, -s * .62, s * 1.45, -s * .5, s * 1.85, -s * .08); blade.bezierCurveTo(s * 1.4, s * .3, s * .85, s * .34, s * .45, 0);
+  c.save(); c.translate(.8, 1.2); c.fillStyle = 'rgba(0,0,0,.5)'; c.fill(blade); c.restore();
+  c.fillStyle = leaf(c); c.fill(blade);
+  c.strokeStyle = 'rgba(70,45,10,.55)'; c.lineWidth = .9; c.beginPath(); c.moveTo(s * .5, 0); c.quadraticCurveTo(s * 1.1, -s * .2, s * 1.75, -s * .08); c.stroke();
+  c.restore();
+}
+/* kintsugi veins from the corners and edges, and flakes of gold leaf, the way the painting has them */
+function painted(c, W, H, rnd) {
+  c.save(); c.strokeStyle = leaf(c); c.lineCap = 'round'; c.lineJoin = 'round';
+  const s = Math.min(W, H);
+  [[0, 0, .75], [W, 0, 2.4], [0, H, -.75], [W, H, 3.9]].forEach(k => { for (let i = 0; i < 2; i++) crack(c, k[0], k[1], k[2] + (rnd() - .5) * .9, s * (.09 + rnd() * .08), 2.4 + rnd() * 1.4, rnd, 0); });
+  for (let i = 0; i < 3; i++) { const side = rnd() < .5, x = side ? (rnd() < .5 ? 0 : W) : rnd() * W, y = side ? rnd() * H : (rnd() < .5 ? 0 : H); crack(c, x, y, Math.atan2(H / 2 - y, W / 2 - x) + (rnd() - .5), s * (.05 + rnd() * .05), 1.8, rnd, 1); }
+  c.fillStyle = leaf(c);
+  for (let i = 0, n = W * H / 60000; i < n; i++) { c.globalAlpha = .45 + rnd() * .5; fleck(c, rnd() * W, rnd() * H, .8 + rnd() * 2.6, rnd); }
+  [[24, 24], [W - 24, 24], [24, H - 24], [W - 24, H - 24]].forEach(k => { for (let i = 0; i < 6; i++) { c.globalAlpha = .6 + rnd() * .4; fleck(c, k[0] + (rnd() - .5) * 60, k[1] + (rnd() - .5) * 60, 1.5 + rnd() * 5, rnd); } });
+  c.restore();
 }
 
-/* ---------- dates ---------- */
+/* ---------- dates in the panel ---------- */
 function date3(key, what) {
   const box = $('d-' + key), sel = document.createElement('select'), d = document.createElement('input'), y = document.createElement('input');
   sel.id = key + '-month'; sel.setAttribute('aria-label', what + ' month');
@@ -1890,7 +2007,7 @@ function fillTime() {
 }
 function fillThemes() {
   const box = $('theme-list'); box.textContent = '';
-  Object.keys(THEMES).forEach(k => { const t = THEMES[k]; box.appendChild(rowButton(t.title, tree.theme === k ? 'In use' : '', () => { if (!canShape()) { deny(); return; } change(() => { tree.theme = k; }); fillThemes(); }, 'linear-gradient(90deg,' + t.bg + ' 0 34%,' + (t.btn || ['#263a80'])[0] + ' 34% 67%,' + t.line + ' 67% 100%)')); });
+  Object.keys(THEMES).forEach(k => { const t = THEMES[k]; box.appendChild(rowButton(t.title, tree.theme === k ? 'In use' : '', () => { if (!canShape()) { deny(); return; } change(() => { tree.theme = k; }); fillThemes(); }, 'linear-gradient(90deg,' + t.bg + ' 0 50%,' + t.metal[1] + ' 50% 100%)')); });
 }
 
 /* ---------- map ---------- */
@@ -1929,10 +2046,10 @@ function drawMap() {
   }
   const dpp = Math.max((lo1 - lo0) / cw, (la1 - la0) / ch), cxl = (lo0 + lo1) / 2, half = dpp * ch / 2, cyl = half >= 90 ? 0 : clamp((la0 + la1) / 2, -90 + half, 90 - half);
   const X = lon => (lon - cxl) / dpp + cw / 2, Y = lat => (cyl - lat) / dpp + ch / 2;
-  c.fillStyle = '#0a0d18'; c.fillRect(0, 0, cw, ch);
+  c.fillStyle = '#07090f'; c.fillRect(0, 0, cw, ch);
   c.beginPath();
   geo.world.forEach(ring => { for (let i = 0; i < ring.length; i += 2) { if (i) c.lineTo(X(ring[i]), Y(ring[i + 1])); else c.moveTo(X(ring[i]), Y(ring[i + 1])); } c.closePath(); });
-  c.fillStyle = 'rgba(207,174,109,.13)'; c.fill(); c.strokeStyle = 'rgba(207,174,109,.45)'; c.lineWidth = .7; c.stroke();
+  c.fillStyle = 'rgba(217,178,95,.14)'; c.fill(); c.strokeStyle = 'rgba(217,178,95,.5)'; c.lineWidth = .7; c.stroke();
   const list = $('map-list'); list.textContent = '';
   found.forEach((s, i) => {
     const x = X(s.at.lon), y = Y(s.at.lat);
@@ -1976,16 +2093,16 @@ function drawQr(c, W, top) {
   const n = q.getModuleCount(), size = qrSize(W), cell = size / (n + 4), x0 = W - PADX - size - 34, y0 = top + (qrBand(W) - size) / 2 - 18, f = size / 150;
   /* a cream card edged in gold leaf, dark squares on it so every phone camera can read it */
   c.save();
-  c.fillStyle = '#f3ead2'; c.fillRect(x0, y0, size, size);
+  c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 16 * f; c.fillStyle = '#efe2bf'; c.fillRect(x0, y0, size, size); c.shadowBlur = 0; c.shadowColor = 'transparent';
   c.fillStyle = '#16110b';
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) c.fillRect(x0 + (k + 2) * cell, y0 + (r + 2) * cell, cell + .35, cell + .35);
-  c.strokeStyle = leaf(c); c.lineWidth = 1.6; c.strokeRect(x0 - 7, y0 - 7, size + 14, size + 14);
+  c.strokeStyle = leaf(c); c.lineWidth = 4 + 2 * f; c.strokeRect(x0 - 3 - 2 * f, y0 - 3 - 2 * f, size + 6 + 4 * f, size + 6 + 4 * f);
   c.textAlign = LNG.ar ? 'left' : 'right'; c.textBaseline = 'middle'; c.direction = LNG.ar ? 'rtl' : 'ltr';
   const tx = x0 - 22 - 12 * f;
   font(c, 600, Math.round(22 + 10 * f), FS); c.fillStyle = leaf(c);
   c.textAlign = 'right'; c.direction = 'ltr';
   c.fillText(LNG.ar ? 'امسح الرمز لفتح شجرة العائلة' : 'Scan to open the family tree', tx, y0 + size / 2 - 14 - 12 * f);
-  font(c, 500, Math.round(15 + 7 * f), FB); c.fillStyle = T.role || '#d9b25f';
+  font(c, 500, Math.round(15 + 7 * f), FS); c.fillStyle = T.role || '#d9b25f';
   c.fillText(siteLink().replace(/^https?:\/\//, '').replace(/\/$/, ''), tx, y0 + size / 2 + 10 + 9 * f);
   c.restore();
 }
@@ -1998,7 +2115,7 @@ function savePicture(print) {
   const k = Math.min(print ? 4.5 : 2, Math.sqrt((print ? 16.5e6 : 12e6) / (L.W * L.H))), c = document.createElement('canvas');
   c.width = Math.round(L.W * k); c.height = Math.round(L.H * k);
   const x = c.getContext('2d'); x.setTransform(c.width / L.W, 0, 0, c.height / L.H, 0, 0);
-  try { scene(x, { frame: true }); if (withQr) drawQr(x, L.W, H0 - PADB + 30); } finally { L.H = H0; }
+  try { scene(x); if (withQr) drawQr(x, L.W, H0 - PADB + 30); } finally { L.H = H0; }
   status('Making the picture…', false, true);
   c.toBlob(blob => {
     if (!blob) { status('The picture could not be made. Try again.', true); return; }
@@ -2659,7 +2776,7 @@ viewport.addEventListener('wheel', e => {
   if (!L || !tree || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   e.preventDefault();
   const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-  wheelZ = clamp((wheelZ || zoom) * Math.exp(-clamp(dy, -240, 240) * (e.ctrlKey ? .01 : .0016)), .05, MAXZ);
+  wheelZ = clamp((wheelZ || zoom) * Math.exp(-clamp(dy, -240, 240) * (e.ctrlKey ? .01 : .0016)), .1, MAXZ);
   wheelAt = { x: e.clientX, y: e.clientY };
   if (!wheelRaf) wheelRaf = requestAnimationFrame(wheelFrame);
 }, { passive: false });
@@ -2758,8 +2875,8 @@ $('g-setup').onclick = setup;
 $('gate-out').onclick = () => { gateError(''); be.out(); };
 $('gate-close').onclick = () => { wantGate = false; drawGate(); };
 new ResizeObserver(() => { const b = viewport.offsetWidth + 'x' + viewport.offsetHeight; if (b !== lastBox) { lastBox = b; renderSoon(); if (selected) requestAnimationFrame(updateCrop); } }).observe(viewport);
-if (document.fonts && document.fonts.load) Promise.all(['400 24px Marcellus', '400 15px Jost', '400 15px Tajawal', '400 20px Amiri', '700 26px Amiri'].map(f => document.fonts.load(f).catch(() => {}))).then(() => { fontGen++; renderSoon(); });
-if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', e => { if (!e.fontfaces || e.fontfaces.some(f => /Marcellus|Jost|Tajawal|Amiri/.test(f.family))) { fontGen++; renderSoon(); } });
+if (document.fonts && document.fonts.load) Promise.all(['700 30px Cinzel', '600 24px "Cormorant Garamond"', 'italic 500 18px "Cormorant Garamond"', '400 20px Amiri', '700 26px Amiri'].map(f => document.fonts.load(f).catch(() => {}))).then(() => { fontGen++; renderSoon(); });
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', e => { if (!e.fontfaces || e.fontfaces.some(f => /Cinzel|Cormorant|Amiri/.test(f.family))) { fontGen++; renderSoon(); } });
 
 /* ---------- what extras.js builds on ---------- */
 window.FT = {
@@ -2776,8 +2893,8 @@ window.FT = {
   get treeId() { return treeId; }, ALL, viewAll, treeList, showTree, startTree, dropTree, pairList, renameTree, isPair: () => isPairId(treeId),
   edit(on) { if (!isPerson(selected)) return; editing = on !== false; fillPanel(); panel.scrollTop = 0; requestAnimationFrame(() => { if (editing) updateCrop(); }); },
   status, deny, change, typed, save, saveNow, openPanel, closePanel, fillPanel, renderSoon, canEditHere: () => canShape() || routing(), repaint() { paintedSig = ''; renderSoon(); }, reveal, readPhoto, download, loadGeo, locate, norm,
-  paint: { get art() { return ART; }, leaf: () => leaf(), archPath, star8 },
-  showDate, dp, newId, fileName, albumList: id => be.list(albumPath(id)), okPhoto, MON, FD, FS, FB
+  paint: { get art() { return ART; }, leaf: c => leaf(c), brush, brushFrame, crack, fleck, mulberry },
+  showDate, dp, newId, fileName, albumList: id => be.list(albumPath(id)), okPhoto, MON, FD, FS
 };
 LNG.onChange(() => { if (!be) return; if (selected) fillPanel(); if (!$('status').classList.contains('err')) status(hint()); drawGate(); renderSoon(); hook('lang'); });
 

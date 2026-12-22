@@ -195,7 +195,7 @@ function openHelp() {
     [P('Find someone', 'البحث عن شخص'), P('lets you type a name and jump straight to them.', 'تتيح لك كتابة اسم والانتقال إليه مباشرة.')],
     [P('Edit mode', 'وضع التعديل'), P('lets you tap anyone and add a brother, sister, child, husband or wife, parents, a pet or a friend right away.', 'يتيح لك الضغط على أي شخص وإضافة أخ أو أخت أو ابن أو زوج أو الوالدين أو حيوان أليف أو صديق مباشرة.')],
     [P('More', 'المزيد'), P('has birthdays, family news, recipes, the map and the slideshow.', 'فيه أعياد الميلاد وأخبار العائلة والأطباق والخريطة وعرض الصور.')],
-    [P('Whole family', 'العائلة كلها'), P('puts every side of the family together in one tree. Family trees in More shows each side on its own (a mother’s family, a wife’s family), or two families side by side with the couple who joins them in the middle.', 'تجمع كل جوانب العائلة في شجرة واحدة. و«أشجار العائلة» في «المزيد» تعرض كل جانب وحده (عائلة الأم، عائلة الزوجة)، أو عائلتين جنبًا إلى جنب والزوجان اللذان يجمعانهما في الوسط.')],
+    [P('Whole family', 'العائلة كلها'), P('at the top puts every side of the family together in one tree. Family trees in More shows each side on its own (a mother’s family, a wife’s family), or two families side by side with the couple who joins them in the middle.', 'في الأعلى تجمع كل جوانب العائلة في شجرة واحدة. و«أشجار العائلة» في «المزيد» تعرض كل جانب وحده (عائلة الأم، عائلة الزوجة)، أو عائلتين جنبًا إلى جنب والزوجان اللذان يجمعانهما في الوسط.')],
     ['عربي / English', P('switches the whole site between Arabic and English.', 'يبدّل الموقع كله بين العربية والإنجليزية.')]
   ];
   const ol = el('ol', { class: 'help-steps' });
