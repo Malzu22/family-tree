@@ -17,10 +17,11 @@ const KINDS = {
 };
 
 let memo = { key: '', out: [] };
-/* ring: the gold ring picture, stretched over the whole tree as the background draws it */
-function place(L, cardH, ring) {
+/* ring: the gold ring picture, stretched over the whole tree as the background draws it.
+   plain: the quiet ground, with no ring and no cracks to keep clear of, and only the four emblems */
+function place(L, cardH, ring, plain) {
   if (!L || !L.members || !L.members.length) return [];
-  const key = [L.W, L.H, ring ? 1 : 0, L.title && [L.title.x, L.title.y, L.title.w, L.title.h].map(Math.round).join(',')]
+  const key = [L.W, L.H, ring ? 1 : 0, plain ? 1 : 0, L.title && [L.title.x, L.title.y, L.title.w, L.title.h].map(Math.round).join(',')]
     .concat(L.members.map(m => [m.x, m.y, m.w, m.h].map(Math.round).join(','))).concat((L.subtitles || []).map(t => Math.round(t.x) + ',' + Math.round(t.y))).join('|');
   if (memo.key === key) return memo.out;
   const S = 8, gw = Math.ceil(L.W / S), gh = Math.ceil(L.H / S), cv = document.createElement('canvas');
@@ -30,15 +31,15 @@ function place(L, cardH, ring) {
   if (ring) x.drawImage(ring, 0, 0, gw, gh);
   x.scale(1 / S, 1 / S); x.fillStyle = '#000'; x.strokeStyle = '#000';
   const box = (a, b, w, h, pad) => x.fillRect(a - pad, b - pad, w + pad * 2, h + pad * 2);
-  L.members.forEach(m => box(m.x, m.y, m.w, m.h, 30));
-  if (L.title) box(L.title.x, L.title.y, L.title.w, L.title.h, 40);
+  L.members.forEach(m => box(m.x, m.y, m.w, m.h, plain ? 58 : 30));
+  if (L.title) box(L.title.x, L.title.y, L.title.w, L.title.h, plain ? 70 : 40);
   (L.subtitles || []).forEach(t => box(t.x, t.y, t.w, t.h, 30));
-  x.lineWidth = 50; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.lineWidth = plain ? 90 : 50; x.lineCap = 'round'; x.lineJoin = 'round';
   if (L.wire) x.stroke(L.wire);
   (L.links || []).forEach(k => { if (!k.pts || !k.pts.length) return; x.beginPath(); k.pts.forEach((q, i) => i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1])); x.stroke(); });
   /* the gold cracks in the corners */
   const cs = Math.min(L.W, L.H) * .15;
-  [[0, 0], [L.W - cs, 0], [0, L.H - cs], [L.W - cs, L.H - cs]].forEach(q => x.fillRect(q[0], q[1], cs, cs));
+  if (!plain) [[0, 0], [L.W - cs, 0], [0, L.H - cs], [L.W - cs, L.H - cs]].forEach(q => x.fillRect(q[0], q[1], cs, cs));
   const px = x.getImageData(0, 0, gw, gh).data, sat = new Int32Array((gw + 1) * (gh + 1));
   for (let j = 0; j < gh; j++) { let row = 0; for (let i = 0; i < gw; i++) { row += px[(j * gw + i) * 4 + 3] > 70 ? 1 : 0; sat[(j + 1) * (gw + 1) + i + 1] = sat[j * (gw + 1) + i + 1] + row; } }
   const busy = (a, b, w, h) => {
@@ -65,7 +66,7 @@ function place(L, cardH, ring) {
     return best ? { kind, x: best.x, y: best.y, w: best.w, h: best.h } : null;
   };
   ['shrine', 'gate', 'lam', 'zig'].forEach(k => { const e = fit(k, Math.round(ch * 1.1), Math.round(ch * .62), spread, 84); if (e) out.push(e); });
-  ['cuneL', 'cuneR'].forEach(k => { const e = fit(k, Math.round(ch * .5), Math.round(ch * .34), Math.max(220, spread * .6), 36); if (e) out.push(e); });
+  if (!plain) ['cuneL', 'cuneR'].forEach(k => { const e = fit(k, Math.round(ch * .5), Math.round(ch * .34), Math.max(220, spread * .6), 36); if (e) out.push(e); });
   memo = { key, out };
   return out;
 }

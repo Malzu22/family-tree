@@ -9,14 +9,15 @@ const enName = p => p.name.trim() || p.ar.trim() || p.role.trim(), arName = p =>
 
 /* ---------- cards ---------- */
 function cover(c, ph, p, x, y, w, h) {
-  c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
+  const T = FT.theme;
+  c.save(); c.clip(FT.paint.archPath(x, y, w, h));
   if (ph && ph.img) {
     const s = Math.max(w / ph.img.naturalWidth, h / ph.img.naturalHeight) * (p.z || 1), dw = ph.img.naturalWidth * s, dh = ph.img.naturalHeight * s;
     c.drawImage(ph.img, x - (dw - w) * (p.fx == null ? .5 : p.fx), y - (dh - h) * (p.fy == null ? .3 : p.fy), dw, dh);
   } else {
-    c.fillStyle = '#1c1916'; c.fillRect(x, y, w, h);
-    c.fillStyle = 'rgba(' + FT.theme.a + ',.55)'; c.font = '700 ' + Math.round(h * .42) + 'px ' + FT.FD; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText((arName(p) && LNG.ar ? arName(p) : enName(p) || '?').trim().charAt(0).toUpperCase(), x + w / 2, y + h / 2);
+    const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, T.plate[0]); g.addColorStop(1, T.plate[1]); c.fillStyle = g; c.fillRect(x, y, w, h);
+    c.fillStyle = 'rgba(' + T.a + ',.72)'; c.font = '400 ' + Math.round(h * .4) + 'px ' + FT.FD; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText((arName(p) && LNG.ar ? arName(p) : enName(p) || '?').trim().charAt(0).toUpperCase(), x + w / 2, y + h * .56);
   }
   c.restore();
 }
@@ -29,46 +30,40 @@ function line(c, text, y, weight, size, fam, maxW, fill) {
 }
 function drawCard(kind, id, zimg) {
   const P0 = FT.tree.people, T = FT.theme, A = FT.paint, cv = document.createElement('canvas'), c = cv.getContext('2d'); cv.width = 1080; cv.height = 1350;
-  const rnd = A.mulberry(13 + id.length * 97 + id.charCodeAt(0));
-  /* black stone, gold leaf and kintsugi veins, like the family's zodiac painting */
+  /* a quiet ground with a soft light, a fine double line around it, portraits in arches: the same look as the tree */
   c.fillStyle = T.bg; c.fillRect(0, 0, 1080, 1350);
-  if (A.art.paper) { const pat = c.createPattern(A.art.paper, 'repeat'); try { pat.setTransform(new DOMMatrix().scale(1.6)); } catch (e) {} c.globalAlpha = .8; c.fillStyle = pat; c.fillRect(0, 0, 1080, 1350); c.globalAlpha = 1; }
-  const glow = c.createRadialGradient(540, 560, 60, 540, 560, 820); glow.addColorStop(0, 'rgba(' + T.glow + ',.22)'); glow.addColorStop(1, 'rgba(' + T.glow + ',0)'); c.fillStyle = glow; c.fillRect(0, 0, 1080, 1350);
-  c.save(); c.strokeStyle = A.leaf(c); c.lineCap = 'round'; c.lineJoin = 'round';
-  [[0, 0, .75], [1080, 0, 2.4], [0, 1350, -.75], [1080, 1350, 3.9]].forEach(k => { for (let i = 0; i < 2; i++) A.crack(c, k[0], k[1], k[2] + (rnd() - .5) * .9, 110 + rnd() * 120, 2.6 + rnd() * 1.4, rnd, 0); });
-  c.restore();
-  c.fillStyle = A.leaf(c); A.brushFrame(c, 44, 44, 992, 1262, 8, rnd);
-  const gold = A.leaf(c), now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const glow = c.createRadialGradient(540, 540, 40, 540, 540, 760); glow.addColorStop(0, 'rgba(' + T.glow + ',.34)'); glow.addColorStop(1, 'rgba(' + T.glow + ',0)'); c.fillStyle = glow; c.fillRect(0, 0, 1080, 1350);
+  c.strokeStyle = T.line; c.lineWidth = 2; c.strokeRect(40, 40, 1000, 1270); c.globalAlpha = .5; c.lineWidth = 1.2; c.strokeRect(52, 52, 976, 1246); c.globalAlpha = 1;
+  const rule = y => { c.fillStyle = c.strokeStyle = T.line; A.star8(c, 540, y, 13); c.globalAlpha = .65; c.lineWidth = 1.4; c.beginPath(); c.moveTo(508, y); c.lineTo(360, y); c.moveTo(572, y); c.lineTo(720, y); c.stroke(); c.globalAlpha = 1; };
+  const gold = T.head, now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const next = q => { let d = new Date(today.getFullYear(), q.m - 1, q.d || 1); if (d < today) d = new Date(today.getFullYear() + 1, q.m - 1, q.d || 1); return d; };
   const frame = (pid, x, y, w, h) => {
-    c.save(); c.shadowColor = 'rgba(0,0,0,.8)'; c.shadowBlur = 30; c.fillStyle = '#080706'; c.fillRect(x, y, w, h); c.restore();
     cover(c, FT.photos[pid], P0[pid], x, y, w, h);
-    c.fillStyle = A.leaf(c); A.brushFrame(c, x - 12, y - 12, w + 24, h + 24, 14, rnd);
+    c.strokeStyle = T.line; c.lineWidth = 3; c.stroke(A.archPath(x - 13, y - 13, w + 26, h + 26));
   };
   let en = '', ar = '', sub = '', subAr = '', name = '';
   if (kind === 'wedding') {
     const b = P0[id], aId = FT.primaryOf(id), a = P0[aId], q = FT.dp(b.wed), n = q.y ? next(q).getFullYear() - q.y : 0;
-    line(c, 'HAPPY ANNIVERSARY', 176, 700, 66, FT.FD, 900, gold); line(c, 'ذكرى زواج سعيدة', 262, 700, 60, 'Amiri,' + FT.FS, 900, gold);
+    line(c, 'Happy anniversary', 168, 400, 78, FT.FD, 900, gold); line(c, 'ذكرى زواج سعيدة', 244, 400, 52, 'Amiri,' + FT.FS, 900, T.line);
     frame(aId, 118, 340, 396, 454); frame(id, 566, 340, 396, 454);
     en = enName(a) + ' & ' + enName(b); ar = arName(a) + ' و' + arName(b); name = en;
     sub = (n > 0 ? n + (n === 1 ? ' year' : ' years') + ' · ' : '') + EN_FULL[q.m - 1] + (q.d ? ' ' + q.d : '') + (q.y ? ', ' + q.y : '');
     subAr = (n > 0 ? LNG.arNum(n) + ' ' + (n > 10 ? 'عامًا' : n > 2 ? 'أعوام' : n === 2 ? 'عامان' : 'عام') + ' · ' : '') + (q.d ? LNG.arNum(q.d) + ' ' : '') + LNG.arMonths[q.m - 1] + (q.y ? ' ' + LNG.arNum(q.y) : '');
-    line(c, en, 910, 600, 62, FT.FS, 940, T.name); line(c, ar, 988, 700, 54, 'Amiri,' + FT.FS, 940, T.name);
-    line(c, sub, 1080, 500, 36, FT.FS, 900, T.role); line(c, subAr, 1134, 400, 34, 'Amiri,' + FT.FS, 900, T.role);
+    rule(858); line(c, en, 958, 400, 58, FT.FS, 900, T.name); line(c, ar, 1034, 400, 52, 'Amiri,' + FT.FS, 940, T.name);
+    line(c, sub, 1112, 400, 33, FT.FB, 900, T.role); line(c, subAr, 1164, 400, 32, FT.FB, 900, T.role);
   } else {
     const p = P0[id], q = FT.dp(p.born), n = q.y ? next(q).getFullYear() - q.y : 0, z = LNG.zodiac(q.m, q.d);
-    line(c, 'HAPPY BIRTHDAY', 132, 700, 70, FT.FD, 900, gold); line(c, 'عيد ميلاد سعيد', 208, 700, 58, 'Amiri,' + FT.FS, 900, gold);
-    /* the person inside the ensō, their zodiac figure beneath */
-    if (A.art.enso) c.drawImage(A.art.enso, 540 - 284, 548 - 284, 568, 568);
+    line(c, 'Happy birthday', 150, 400, 80, FT.FD, 900, gold); line(c, 'عيد ميلاد سعيد', 222, 400, 50, 'Amiri,' + FT.FS, 900, T.line);
+    /* the person, their zodiac figure beneath */
     frame(id, 335, 300, 410, 470);
     if (zimg) { const hh = 170, ww = Math.min(360, hh * zimg.naturalWidth / zimg.naturalHeight), h2 = ww * zimg.naturalHeight / zimg.naturalWidth; c.drawImage(zimg, 540 - ww / 2, 985 - h2, ww, h2); }
     en = enName(p); ar = p.ar.trim(); name = en;
     sub = (n > 0 && n < 125 ? 'Turning ' + n + ' · ' : '') + EN_FULL[q.m - 1] + ' ' + q.d + (z ? ' · ' + z.en : '');
     subAr = (n > 0 && n < 125 ? 'يبلغ ' + LNG.arNum(n) + ' · ' : '') + LNG.arNum(q.d) + ' ' + LNG.arMonths[q.m - 1] + (z ? ' · برج ' + z.ar : '');
-    line(c, en, 1062, 600, 64, FT.FS, 940, T.name); if (ar && ar !== en) line(c, ar, 1134, 700, 54, 'Amiri,' + FT.FS, 940, T.name);
-    line(c, sub, 1200, 500, 34, FT.FS, 900, T.role); line(c, subAr, 1250, 400, 32, 'Amiri,' + FT.FS, 900, T.role);
+    line(c, en, 1068, 400, 60, FT.FS, 900, T.name); if (ar && ar !== en) line(c, ar, 1138, 400, 50, 'Amiri,' + FT.FS, 940, T.name);
+    line(c, sub, 1196, 400, 30, FT.FB, 900, T.role); line(c, subAr, 1240, 400, 29, FT.FB, 900, T.role);
   }
-  line(c, (FT.tree.title || '').toUpperCase(), 1300, 600, 22, FT.FD, 900, 'rgba(' + T.a + ',.7)');
+  line(c, FT.tree.title || '', 1284, 400, 22, FT.FD, 900, 'rgba(' + T.a + ',.75)');
   return { cv, name };
 }
 const zodiacPic = z => new Promise(res => { if (!z) { res(null); return; } const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = 'art/zodiac/' + z.key + '.webp'; });
@@ -171,9 +166,9 @@ function frame() {
   const Xp = lon => (lon - cxl) / dpp + cw / 2, Yp = lat => (cyl - lat) / dpp + ch / 2;
   if (jr.sig !== sig || !jr.base) {
     const b = document.createElement('canvas'), c = b.getContext('2d'); b.width = Math.round(cw * r); b.height = Math.round(ch * r); c.setTransform(r, 0, 0, r, 0, 0);
-    c.fillStyle = '#07090f'; c.fillRect(0, 0, cw, ch); c.beginPath();
+    c.fillStyle = '#0a0d18'; c.fillRect(0, 0, cw, ch); c.beginPath();
     FT.geo.world.forEach(ring => { for (let i = 0; i < ring.length; i += 2) { if (i) c.lineTo(Xp(ring[i]), Yp(ring[i + 1])); else c.moveTo(Xp(ring[i]), Yp(ring[i + 1])); } c.closePath(); });
-    c.fillStyle = 'rgba(217,178,95,.14)'; c.fill(); c.strokeStyle = 'rgba(217,178,95,.5)'; c.lineWidth = .7; c.stroke();
+    c.fillStyle = 'rgba(207,174,109,.13)'; c.fill(); c.strokeStyle = 'rgba(207,174,109,.45)'; c.lineWidth = .7; c.stroke();
     jr.base = b; jr.sig = sig;
   }
   if (mc.width !== jr.base.width || mc.height !== jr.base.height) { mc.style.height = ch + 'px'; mc.width = jr.base.width; mc.height = jr.base.height; }
@@ -413,7 +408,7 @@ function treeVideo() {
     }
     if (v.step === 'prep') { box.append(el('p', { text: P('Getting the tree ready… ', 'جارٍ تجهيز الشجرة… ') + Math.round(v.progress * 100) + '%' })); return; }
     if (v.step === 'rec') {
-      if (v.live) { v.live.style.cssText = 'width:100%;height:auto;max-height:52vh;object-fit:contain;display:block;margin:0 auto;border:1px solid rgba(217,178,95,.5);border-radius:6px'; box.append(v.live); }
+      if (v.live) { v.live.style.cssText = 'width:100%;height:auto;max-height:52vh;object-fit:contain;display:block;margin:0 auto;border:1px solid rgba(207,174,109,.45);border-radius:6px'; box.append(v.live); }
       box.append(el('p', { text: P('Recording… ', 'جارٍ التسجيل… ') + Math.min(Math.round(v.sec), Math.round(v.total)) + ' / ' + Math.round(v.total) + P(' seconds', ' ثانية') }),
         el('div', { class: 'row' }, btn(P('Stop', 'إيقاف'), () => { v.cancel = true; })));
       return;
@@ -469,7 +464,7 @@ async function makeVideo() {
     const glide = u => { const r = .14, top = 1 / (1 - r); return u < r ? .5 * top * u * u / r : u < 1 - r ? .5 * top * r + top * (u - r) : 1 - .5 * top * (1 - u) * (1 - u) / r; };
     const at = t => { let s = 0; for (const q of segs) { if (t <= s + q.d) { const u = q.ease ? glide(Math.min(1, (t - s) / q.d)) : 0; return { x: q.a.x + (q.b.x - q.a.x) * u, y: q.a.y + (q.b.y - q.a.y) * u, z: Math.exp(Math.log(q.a.z) + (Math.log(q.b.z) - Math.log(q.a.z)) * u) }; } s += q.d; } return cur; };
     const out = document.createElement('canvas'); out.width = FW; out.height = FH;
-    const g = out.getContext('2d'), bg = FT.bgColor || '#050406';
+    const g = out.getContext('2d'), bg = FT.bgColor || '#0b0e1a';
     const frame = p => {
       g.fillStyle = bg; g.fillRect(0, 0, FW, FH);
       const z = p.z || 1, vw = FW / z, vh = FH / z;
